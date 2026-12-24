@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "message_id": "msg-T-002-dryrun-001",
+  "task_id": "T-002",
+  "sender": "coordinator",
+  "recipient": "gemini_implementer",
+  "created_at": "2026-12-24T00:15:05Z",
+  "message_type": "task_assignment",
+  "body": "Dry-run assignment envelope for T-002: validate orchestration schemas, state machine, expiring leases, and fail-closed limits.",
+  "payload": {
+    "branch": "agent/T-002-orchestration-dry-run",
+    "dry_run": true,
+    "allow_model_api_calls": false,
+    "allow_game_source_writes": false
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0",
+  "task_id": "T-002",
+  "title": "Implement safe orchestration dry-run foundation",
+  "status": "READY",
+  "branch": "agent/T-002-orchestration-dry-run",
+  "created_at": "2026-12-24T00:15:00Z",
+  "goal": "Validate task/message envelopes, finite state transitions, expiring leases, and fail-closed run limits in local dry-run mode without model API calls or game-source writes.",
+  "acceptance_criteria": [
+    "Strict schema validation rejects malformed or unknown-field envelopes.",
+    "Explicit finite state machine blocks illegal transitions, self-approval, and non-owner release.",
+    "Expiring lease prevents duplicate acquisition and reclaims expired locks safely.",
+    "Fail-closed limits reject missing or exceeded duration, handoff, retry, tool-call, changed-file, and budget constraints.",
+    "Dry-run executes zero model API calls, zero agent shell commands, zero game-file writes, and zero merges/releases."
+  ],
+  "allowed_paths": [
+    "orchestration/"
+  ],
+  "out_of_scope": [
+    "Calling OpenAI or Gemini APIs",
+    "Modifying game source or assets",
+    "Production deployment, automatic merge, or release",
+    "Granting broad credentials"
+  ],
+  "owner_authorized": true,
+  "requires_owner_release_approval": true,
+  "limits": {
+    "max_wall_seconds": 300,
+    "max_handoffs": 6,
+    "max_retries": 2,
+    "max_tool_calls": 25,
+    "max_changed_files": 0,
+    "max_budget_usd": 0.0
+  }
+}

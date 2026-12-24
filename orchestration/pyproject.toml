@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bss-orchestration"
+version = "0.1.0"
+description = "Safe dry-run coordinator foundation (M0) for two-agent GitHub-backed orchestration."
+readme = "DRY_RUN_GUIDE.md"
+requires-python = ">=3.12,<3.13"
+# Milestone M0 intentionally uses the Python 3.12 standard library only
+# (zero third-party runtime dependencies) to keep the dry-run security boundary minimal.
+# Future milestones (M1/M2) will add pinned SDK adapters in separate reviewed PRs.
+dependencies = []

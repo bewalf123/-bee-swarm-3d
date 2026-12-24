@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bewalf123/-bee-swarm-3d/orchestration/schemas/lease.schema.json",
+  "title": "TaskLease",
+  "description": "Expiring task lease/lock record preventing concurrent duplicate task execution.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "lease_id",
+    "task_id",
+    "holder",
+    "branch",
+    "acquired_at",
+    "expires_at",
+    "ttl_seconds"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "lease_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^T-[0-9]{3,}$"
+    },
+    "holder": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "gemini_implementer",
+        "gpt_reviewer"
+      ]
+    },
+    "branch": {
+      "type": "string",
+      "pattern": "^agent/[A-Za-z0-9._-]+$"
+    },
+    "acquired_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ttl_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600
+    }
+  }
+}

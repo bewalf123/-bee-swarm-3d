@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bewalf123/-bee-swarm-3d/orchestration/schemas/run_limits.schema.json",
+  "title": "RunLimits",
+  "description": "Mandatory fail-closed resource, iteration, and budget limits for a bounded coordinator run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "max_wall_seconds",
+    "max_handoffs",
+    "max_retries",
+    "max_tool_calls",
+    "max_changed_files",
+    "max_budget_usd"
+  ],
+  "properties": {
+    "max_wall_seconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 86400
+    },
+    "max_handoffs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "max_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "max_tool_calls": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+    },
+    "max_changed_files": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500
+    },
+    "max_budget_usd": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    }
+  }
+}

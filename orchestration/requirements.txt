@@ -1,0 +1,6 @@
+# Pinned runtime dependencies for orchestration Milestone M0 (dry-run foundation).
+# Runtime: Python 3.12.x standard library only (no third-party packages required).
+# Verified against Python 3.12.16.
+#
+# Model SDKs (openai, google-antigravity) are intentionally NOT installed or enabled
+# in M0 (T-002). They must be pinned with exact versions in future milestone PRs (M1/M2).
