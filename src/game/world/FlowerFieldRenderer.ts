@@ -1,0 +1,379 @@
+/**
+ * Instanced 3D Flower Tile Renderer (Stage 2 — Tasks 2.2 & 2.3).
+ *
+ * Renders thousands of live square BSS flower tiles across the Starter Meadow using
+ * at most 15 shared `THREE.InstancedMesh` draw calls (3 colors x 5 documented sizes).
+ *
+ * Key engineering invariants:
+ * - Single shared unit BoxGeometry with remapped UVs (top face = bright-green tile +
+ *   crisp 2D flower bloom(s); vertical sides = darker shadow-green exposed on depletion).
+ * - Zero per-frame heap allocations: pre-allocated scratch Matrix4/Vector3/Quaternion.
+ * - Dirty-only matrix uploads: only tiles whose pollen state changed are recomputed and
+ *   only buckets touched that frame set `instanceMatrix.needsUpdate = true`.
+ * - Bounded resource lifecycle: `dispose()` cleans up every geometry, material, and texture.
+ */
+
+import * as THREE from 'three';
+import {
+  FLOWER_COLOR_DEFS,
+  FLOWER_COLORS,
+  FLOWER_SIMULATION_CONFIG,
+  FLOWER_SIZES,
+  type FlowerColor,
+  type FlowerSize,
+} from '../../data/flowerTypes';
+import {
+  FlowerFieldSystem,
+  getTileVisualSinkOffset,
+  type FlowerFieldInstanceData,
+} from './FlowerFieldSystem';
+
+const BUCKET_COUNT = FLOWER_COLORS.length * FLOWER_SIZES.length; // 3 x 5 = 15
+
+interface TileBucketRef {
+  readonly bucketIndex: number;
+  readonly instanceIndex: number;
+}
+
+interface BucketRenderEntry {
+  readonly color: FlowerColor;
+  readonly size: FlowerSize;
+  readonly mesh: THREE.InstancedMesh;
+  readonly material: THREE.MeshStandardMaterial;
+  readonly texture: THREE.CanvasTexture;
+}
+
+export interface FlowerRendererMetrics {
+  readonly totalInstances: number;
+  readonly activeDrawCalls: number;
+  readonly bucketCount: number;
+  readonly lastSyncUpdatedInstances: number;
+}
+
+function getBucketIndex(colorIndex: number, sizeIndex: number): number {
+  return colorIndex * FLOWER_SIZES.length + sizeIndex;
+}
+
+/**
+ * Builds a single unit BoxGeometry whose top face (+Y) maps to the upper 75% of the
+ * tile texture (bright green grass + flower bloom) and whose 4 side faces map to the
+ * lower 25% dark-green strip so depleted tiles reveal crisp shadowed square pits.
+ */
+function createFlowerTileBoxGeometry(): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const uv = geo.getAttribute('uv');
+  // Three.js BoxGeometry face order: 0:+X, 1:-X, 2:+Y(top), 3:-Y(bottom), 4:+Z, 5:-Z
+  // Each face occupies 4 vertices (indices face*4 .. face*4+3).
+  for (let face = 0; face < 6; face++) {
+    const base = face * 4;
+    if (face === 2) {
+      // Top face -> upper [0.25, 1.0] V band (canvas y = 0..96)
+      uv.setXY(base + 0, 0.01, 0.99);
+      uv.setXY(base + 1, 0.99, 0.99);
+      uv.setXY(base + 2, 0.01, 0.26);
+      uv.setXY(base + 3, 0.99, 0.26);
+    } else {
+      // Sides & bottom -> lower [0.02, 0.22] V band (canvas y = 100..125, dark grass side)
+      uv.setXY(base + 0, 0.05, 0.21);
+      uv.setXY(base + 1, 0.95, 0.21);
+      uv.setXY(base + 2, 0.05, 0.03);
+      uv.setXY(base + 3, 0.95, 0.03);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function drawFourPetalBloom(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  petalOffset: number,
+  petalRadius: number,
+  centerRadius: number,
+  petalHex: string,
+  centerHex: string,
+): void {
+  ctx.fillStyle = petalHex;
+  ctx.beginPath();
+  ctx.arc(cx - petalOffset, cy, petalRadius, 0, Math.PI * 2);
+  ctx.arc(cx + petalOffset, cy, petalRadius, 0, Math.PI * 2);
+  ctx.arc(cx, cy - petalOffset, petalRadius, 0, Math.PI * 2);
+  ctx.arc(cx, cy + petalOffset, petalRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = centerHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, centerRadius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawStarBloom(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerRadius: number,
+  innerRadius: number,
+  petalHex: string,
+  centerHex: string,
+): void {
+  // Subtle golden halo behind Star (Tier 5) blooms for instant readability
+  ctx.fillStyle = 'rgba(255, 224, 64, 0.42)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerRadius + 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = petalHex;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerRadius : innerRadius;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = centerHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, innerRadius * 0.62, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function createFlowerTileTexture(
+  color: FlowerColor,
+  size: FlowerSize,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Upper 128x96 region: bright lime-green BSS square grass tile top
+    ctx.fillStyle = '#4ab937';
+    ctx.fillRect(0, 0, 128, 96);
+
+    // Subtle inset grass highlight & crisp dark-green perimeter seam
+    ctx.fillStyle = '#53c63f';
+    ctx.fillRect(6, 5, 116, 86);
+    ctx.strokeStyle = '#2d8222';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 124, 92);
+
+    // Lower 128x32 region: deeper shadow-green exposed on vertical tile sides when sunk
+    ctx.fillStyle = '#266d1d';
+    ctx.fillRect(0, 96, 128, 32);
+    ctx.fillStyle = '#1d5616';
+    ctx.fillRect(0, 114, 128, 14);
+
+    const colorDef = FLOWER_COLOR_DEFS[color];
+    const petal = colorDef.petalHex;
+    const center = colorDef.centerHex;
+
+    // Draw distinct, readable BSS bloom count/pattern for all 5 flower sizes (top region 128x96)
+    if (size === 'single') {
+      drawFourPetalBloom(ctx, 64, 48, 11.5, 9.2, 7.2, petal, center);
+    } else if (size === 'double') {
+      drawFourPetalBloom(ctx, 42, 34, 9.5, 7.5, 5.8, petal, center);
+      drawFourPetalBloom(ctx, 86, 62, 9.5, 7.5, 5.8, petal, center);
+    } else if (size === 'triple') {
+      drawFourPetalBloom(ctx, 64, 26, 8.8, 7.0, 5.4, petal, center);
+      drawFourPetalBloom(ctx, 38, 64, 8.8, 7.0, 5.4, petal, center);
+      drawFourPetalBloom(ctx, 90, 64, 8.8, 7.0, 5.4, petal, center);
+    } else if (size === 'large') {
+      // Oversized lush 6-petal large flower filling the tile
+      ctx.fillStyle = petal;
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.arc(64 + Math.cos(a) * 18, 48 + Math.sin(a) * 14, 12.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = center;
+      ctx.beginPath();
+      ctx.arc(64, 48, 11.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Star (Tier 5) flower
+      drawStarBloom(ctx, 64, 48, 30, 13, petal, center);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = Math.min(4, maxAnisotropy);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export class FlowerFieldRenderer {
+  private readonly system: FlowerFieldSystem;
+  private readonly root = new THREE.Group();
+  private readonly sharedGeometry: THREE.BoxGeometry;
+  private readonly buckets: (BucketRenderEntry | null)[] = new Array(BUCKET_COUNT).fill(null);
+  private readonly fieldTileMappings: TileBucketRef[][] = [];
+  private readonly bucketDirtyFlags = new Uint8Array(BUCKET_COUNT);
+  private readonly totalInstances: number;
+  private readonly activeDrawCalls: number;
+  private lastSyncUpdatedInstances = 0;
+
+  // Pre-allocated scratch math objects (zero per-frame heap allocations)
+  private readonly scratchMatrix = new THREE.Matrix4();
+  private readonly scratchPos = new THREE.Vector3();
+  private readonly scratchQuat = new THREE.Quaternion();
+  private readonly scratchScale = new THREE.Vector3();
+
+  constructor(
+    scene: THREE.Scene,
+    system: FlowerFieldSystem,
+    maxAnisotropy: number,
+  ) {
+    this.system = system;
+    this.root.name = 'StarterMeadowFlowerFields';
+    this.sharedGeometry = createFlowerTileBoxGeometry();
+
+    // Pass 1: count instances per (color, size) bucket across all managed fields
+    const bucketCounts = new Int32Array(BUCKET_COUNT);
+    const fields = system.getFields();
+    let total = 0;
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      for (let i = 0; i < field.count; i++) {
+        bucketCounts[getBucketIndex(field.colorIndex[i], field.sizeIndex[i])]++;
+        total++;
+      }
+    }
+    this.totalInstances = total;
+
+    // Pass 2: create one InstancedMesh per non-empty (color, size) bucket
+    let drawCalls = 0;
+    for (let ci = 0; ci < FLOWER_COLORS.length; ci++) {
+      for (let si = 0; si < FLOWER_SIZES.length; si++) {
+        const bIdx = getBucketIndex(ci, si);
+        const count = bucketCounts[bIdx];
+        if (count <= 0) continue;
+
+        const color = FLOWER_COLORS[ci];
+        const size = FLOWER_SIZES[si];
+        const texture = createFlowerTileTexture(color, size, maxAnisotropy);
+        const material = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: texture,
+          roughness: 0.84,
+          metalness: 0.02,
+        });
+        const mesh = new THREE.InstancedMesh(this.sharedGeometry, material, count);
+        mesh.name = `FlowerTiles_${color}_${size}`;
+        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        mesh.frustumCulled = false; // Spans multiple Starter Meadow plots; avoids incorrect bounding-sphere cull
+        this.root.add(mesh);
+        this.buckets[bIdx] = { color, size, mesh, material, texture };
+        drawCalls++;
+      }
+    }
+    this.activeDrawCalls = drawCalls;
+
+    // Pass 3: map every (fieldIndex, tileIndex) -> (bucketIndex, instanceIndex)
+    const bucketCursors = new Int32Array(BUCKET_COUNT);
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      const mapping: TileBucketRef[] = new Array(field.count);
+      for (let i = 0; i < field.count; i++) {
+        const bIdx = getBucketIndex(field.colorIndex[i], field.sizeIndex[i]);
+        const instIdx = bucketCursors[bIdx]++;
+        mapping[i] = { bucketIndex: bIdx, instanceIndex: instIdx };
+      }
+      this.fieldTileMappings.push(mapping);
+    }
+
+    scene.add(this.root);
+    this.syncDirty();
+  }
+
+  private writeTileMatrix(
+    field: FlowerFieldInstanceData,
+    tileIndex: number,
+    ref: TileBucketRef,
+  ): void {
+    const bucket = this.buckets[ref.bucketIndex];
+    if (!bucket) return;
+
+    const max = field.maxPollen[tileIndex];
+    const ratio = max > 0 ? field.currentPollen[tileIndex] / max : 0;
+    const sinkOffset = getTileVisualSinkOffset(ratio);
+    const blockH = FLOWER_SIMULATION_CONFIG.tileBlockHeightWu;
+    const topY = field.elevation + FLOWER_SIMULATION_CONFIG.fullTileTopOffsetWu - sinkOffset;
+    const centerY = topY - blockH * 0.5;
+    const seam = FLOWER_SIMULATION_CONFIG.tileSeamScale;
+
+    this.scratchPos.set(field.worldX[tileIndex], centerY, field.worldZ[tileIndex]);
+    this.scratchScale.set(field.tileWidthWu * seam, blockH, field.tileDepthWu * seam);
+    this.scratchMatrix.compose(this.scratchPos, this.scratchQuat, this.scratchScale);
+    bucket.mesh.setMatrixAt(ref.instanceIndex, this.scratchMatrix);
+    this.bucketDirtyFlags[ref.bucketIndex] = 1;
+  }
+
+  /**
+   * Uploads only dirty tile matrices to the GPU. Zero allocations when clean or dirty.
+   */
+  public syncDirty(): number {
+    const fields = this.system.getFields();
+    let updated = 0;
+    this.bucketDirtyFlags.fill(0);
+
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      if (!field.hasDirtyTiles) continue;
+
+      const mapping = this.fieldTileMappings[f];
+      const dirtyArr = field.dirty;
+      for (let i = 0; i < field.count; i++) {
+        if (dirtyArr[i] === 0) continue;
+        this.writeTileMatrix(field, i, mapping[i]);
+        dirtyArr[i] = 0;
+        updated++;
+      }
+      field.hasDirtyTiles = false;
+    }
+
+    if (updated > 0) {
+      for (let b = 0; b < BUCKET_COUNT; b++) {
+        if (this.bucketDirtyFlags[b] !== 0) {
+          const entry = this.buckets[b];
+          if (entry) {
+            entry.mesh.instanceMatrix.needsUpdate = true;
+          }
+        }
+      }
+    }
+
+    this.lastSyncUpdatedInstances = updated;
+    return updated;
+  }
+
+  public getMetrics(): FlowerRendererMetrics {
+    return {
+      totalInstances: this.totalInstances,
+      activeDrawCalls: this.activeDrawCalls,
+      bucketCount: BUCKET_COUNT,
+      lastSyncUpdatedInstances: this.lastSyncUpdatedInstances,
+    };
+  }
+
+  public dispose(scene: THREE.Scene): void {
+    scene.remove(this.root);
+    this.sharedGeometry.dispose();
+    for (let b = 0; b < BUCKET_COUNT; b++) {
+      const entry = this.buckets[b];
+      if (!entry) continue;
+      entry.mesh.dispose();
+      entry.material.dispose();
+      entry.texture.dispose();
+      this.buckets[b] = null;
+    }
+  }
+}
