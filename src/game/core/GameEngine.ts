@@ -164,8 +164,9 @@ export class GameEngine {
     this.playerState = createInitialPlayerState(
       saveState.player.position.x,
       saveState.player.position.z,
+      saveState.player.position.y,
     );
-    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
     if (this.currentZoneName === '5-Bee Zone') {
       this.checklist.reachedFiveBeeZone = true;
     }
@@ -803,7 +804,7 @@ export class GameEngine {
   public respawnPlayerNow(): void {
     const spawn = this.saveManager.getState().player.spawnPosition;
     respawnPlayer(this.playerState, spawn.x, spawn.z);
-    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
     this.nearbyLandmark = findNearestInteractiveLandmark(
       this.playerState.x,
       this.playerState.y,
@@ -847,7 +848,7 @@ export class GameEngine {
       PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
       PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
     );
-    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
     this.nearbyLandmark = findNearestInteractiveLandmark(
       this.playerState.x,
       this.playerState.y,
@@ -1056,7 +1057,7 @@ export class GameEngine {
 
         let snapshotDirty = false;
 
-        const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z);
+        const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
         if (nextZone !== this.currentZoneName) {
           this.currentZoneName = nextZone;
           if (nextZone === '5-Bee Zone' && !this.checklist.reachedFiveBeeZone) {

@@ -8,7 +8,12 @@ import {
   respawnPlayer,
   stepPlayerPhysics,
 } from './playerPhysics';
-import { HIVE_PAD_Z, sampleGroundHeight } from '../world/worldTerrain';
+import {
+  HIVE_PAD_Z,
+  WORLD_RAMPS,
+  sampleFloorHeightAt,
+  sampleGroundHeight,
+} from '../world/worldTerrain';
 import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog';
 
 test('camera-relative wish vector maps WASD cleanly and normalizes diagonals', () => {
@@ -70,8 +75,63 @@ test('jump launches player upward and gravity returns them cleanly to ground at 
   assert.ok(Math.abs(state.y - sampleGroundHeight(state.x, state.z)) < 1e-5);
 });
 
-test('player walks smoothly up the sole bright yellow 0->5 ramp from y=0 to y=4.5', () => {
-  const state = createInitialPlayerState(15.8, -20.5);
+test('player can walk up every single canonical zone ramp in WORLD_RAMPS without getting stuck', () => {
+  for (const ramp of WORLD_RAMPS) {
+    const isX = ramp.axis === 'x';
+    const sx = isX ? (ramp.startX ?? ramp.centerX) : ramp.centerX;
+    const ex = isX ? (ramp.endX ?? ramp.centerX) : ramp.centerX;
+    const sz = isX ? (ramp.centerZ ?? (ramp.startZ + ramp.endZ) * 0.5) : ramp.startZ;
+    const ez = isX ? sz : ramp.endZ;
+
+    const dx = ex - sx;
+    const dz = ez - sz;
+    const horizLen = Math.hypot(dx, dz);
+    const forward = isX ? 0 : dz < 0 ? 1 : -1;
+    const right = isX ? (dx > 0 ? 1 : -1) : 0;
+
+    const state = createInitialPlayerState(sx, sz, ramp.startY);
+    assert.ok(
+      Math.abs(state.y - ramp.startY) < 0.3,
+      `ramp ${ramp.id} initial y=${state.y} != startY=${ramp.startY}`,
+    );
+
+    const maxTicks = Math.ceil((horizLen / PLAYER_PHYSICS_CONFIG.moveSpeed) * 60) + 60;
+    let reachedTop = false;
+    for (let i = 0; i < maxTicks; i++) {
+      stepPlayerPhysics(
+        state,
+        {
+          forward,
+          right,
+          cameraYaw: 0,
+          jumpPressed: false,
+          jumpHeld: false,
+          respawnPressed: false,
+        },
+        1 / 60,
+        PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+        PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+        35,
+      );
+      const distToEnd = isX
+        ? (dx > 0 ? ex - state.x : state.x - ex)
+        : (dz < 0 ? state.z - ez : ez - state.z);
+      if (distToEnd <= 0.5 && Math.abs(state.y - ramp.endY) < 0.6) {
+        reachedTop = true;
+        break;
+      }
+    }
+
+    assert.equal(
+      reachedTop,
+      true,
+      `failed to climb ramp ${ramp.id}: ended at (${state.x.toFixed(1)}, ${state.y.toFixed(1)}, ${state.z.toFixed(1)}), target (${ex}, ${ramp.endY}, ${ez})`,
+    );
+  }
+});
+
+test('sheer 16-stud canonical 5-Bee cliff wall blocks horizontal entry off-ramp', () => {
+  const state = createInitialPlayerState(60, -270.0);
   assert.equal(state.y, 0);
 
   for (let i = 0; i < 45; i++) {
@@ -86,59 +146,93 @@ test('player walks smoothly up the sole bright yellow 0->5 ramp from y=0 to y=4.
         respawnPressed: false,
       },
       1 / 60,
-      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
-      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
-      5,
     );
   }
 
-  assert.ok(state.z < -38.0, `expected player past yellow ramp top, z=${state.z}`);
-  assert.ok(
-    Math.abs(state.y - 4.5) < 0.05,
-    `expected elevation 4.5 on 5-Bee Zone, got ${state.y}`,
-  );
-  assert.equal(state.grounded, true);
+  assert.ok(state.z >= -274.0, `player clipped into 5-Bee cliff wall at z=${state.z}`);
+  assert.equal(state.y, 0);
 });
 
-test('player walks smoothly up East-climbing Leg 2 of the L-shaped 15->25 stone ramp', () => {
-  const state = createInitialPlayerState(6.2, -61.2);
-  assert.equal(state.y, 14.0);
+test("multi-floor: player walks into and stands inside King Beetle's Lair (-1) without snapping to Clover (+30)", () => {
+  // Enter from North mouth (Z = -212, Y = 0) walking South (+Z) beneath Clover Field (+30)
+  const state = createInitialPlayerState(310, -212, 0);
+  assert.equal(state.y, 0);
 
-  for (let i = 0; i < 65; i++) {
+  for (let i = 0; i < 60; i++) {
+    stepPlayerPhysics(
+      state,
+      {
+        forward: -1, // Walk South (+Z) into King Beetle's Lair
+        right: 0,
+        cameraYaw: 0,
+        jumpPressed: false,
+        jumpHeld: false,
+        respawnPressed: false,
+      },
+      1 / 60,
+    );
+  }
+
+  assert.ok(state.z > -200 && state.z < -120, `expected player inside King Beetle's Lair, z=${state.z}`);
+  assert.equal(state.y, -1.0, `player snapped to Clover roof instead of cave floor: y=${state.y}`);
+  assert.equal(state.grounded, true);
+
+  // Jump inside King Beetle's Lair: head stays strictly beneath Clover ceiling (+22) and lands back on -1
+  for (let i = 0; i < 90; i++) {
     stepPlayerPhysics(
       state,
       {
         forward: 0,
-        right: 1, // Walk East (+X) up Leg 2 toward 25-Bee Lion Gate
+        right: 0,
         cameraYaw: 0,
-        jumpPressed: false,
-        jumpHeld: false,
+        jumpPressed: i === 0,
+        jumpHeld: i < 20,
         respawnPressed: false,
       },
       1 / 60,
-      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
-      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
-      25,
+    );
+    assert.ok(
+      state.y + PLAYER_PHYSICS_CONFIG.height <= 22.01,
+      `player clipped through King Beetle's Lair ceiling at y=${state.y}`,
     );
   }
+  assert.equal(state.y, -1.0);
 
-  assert.ok(state.x > 31.0, `expected player past Leg 2 top, x=${state.x}`);
-  assert.ok(
-    Math.abs(state.y - 18.5) < 0.05,
-    `expected elevation 18.5 at Mountain Top entry, got ${state.y}`,
-  );
-  assert.equal(state.grounded, true);
+  // Meanwhile, standing atop Clover Field stays firmly on +30
+  const cloverPlayer = createInitialPlayerState(272, -143, 30);
+  assert.equal(cloverPlayer.y, 30);
+  assert.equal(sampleFloorHeightAt(272, 30, -143), 30);
 });
 
-test('sheer 4.5-unit 5-Bee cliff wall blocks horizontal entry off-ramp', () => {
-  const state = createInitialPlayerState(4, -36.0);
-  assert.equal(state.y, 0);
+test("multi-floor: player stands at Shadow Bear (+200) directly beneath Onett's Lid (+230) without snapping up", () => {
+  const state = createInitialPlayerState(89.6, -849.9, 200);
+  assert.equal(state.y, 200);
 
   for (let i = 0; i < 45; i++) {
     stepPlayerPhysics(
       state,
       {
-        forward: 1,
+        forward: 0,
+        right: 1,
+        cameraYaw: 0,
+        jumpPressed: i === 5,
+        jumpHeld: i >= 5 && i < 25,
+        respawnPressed: false,
+      },
+      1 / 60,
+    );
+    assert.ok(
+      state.y + PLAYER_PHYSICS_CONFIG.height <= 224.01,
+      `Shadow Bear player clipped into Onett's Lid ceiling at y=${state.y}`,
+    );
+    assert.ok(state.y < 224, `Shadow Bear player snapped up to Onett's Lid: y=${state.y}`);
+  }
+
+  for (let i = 0; i < 60; i++) {
+    stepPlayerPhysics(
+      state,
+      {
+        forward: 0,
         right: 0,
         cameraYaw: 0,
         jumpPressed: false,
@@ -148,9 +242,73 @@ test('sheer 4.5-unit 5-Bee cliff wall blocks horizontal entry off-ramp', () => {
       1 / 60,
     );
   }
+  assert.equal(state.y, 200);
 
-  assert.ok(state.z >= -38.0, `player clipped into 5-Bee cliff wall at z=${state.z}`);
-  assert.equal(state.y, 0);
+  // Standing atop Onett's Lid stays firmly on +230
+  const onettPlayer = createInitialPlayerState(89.6, -849.9, 230);
+  assert.equal(onettPlayer.y, 230);
+});
+
+test('multi-floor: player stands inside Noob Shop (+0.6) beneath Star Hall (+24) without snapping up', () => {
+  const shopPlayer = createInitialPlayerState(184, -38, 0.6);
+  assert.equal(shopPlayer.y, 0.6);
+
+  for (let i = 0; i < 45; i++) {
+    stepPlayerPhysics(
+      shopPlayer,
+      {
+        forward: 0,
+        right: 0,
+        cameraYaw: 0,
+        jumpPressed: i === 0,
+        jumpHeld: i < 15,
+        respawnPressed: false,
+      },
+      1 / 60,
+    );
+    assert.ok(shopPlayer.y + PLAYER_PHYSICS_CONFIG.height <= 20.01);
+  }
+  assert.ok(Math.abs(shopPlayer.y - 0.6) < 1e-5);
+
+  const starHallPlayer = createInitialPlayerState(184, -38, 24);
+  assert.equal(starHallPlayer.y, 24);
+});
+
+test('multi-floor: walking East down White Tunnel descends monotonically from 64.0 to 1.7 without roof snapping', () => {
+  const state = createInitialPlayerState(376, -386, 64);
+  assert.equal(state.y, 64);
+
+  let prevY = state.y;
+  for (let i = 0; i < 600; i++) {
+    stepPlayerPhysics(
+      state,
+      {
+        forward: 0,
+        right: 1, // Walk East (+X) from instant_conv_10 (380, 64) down to Tunnel Bear (605.3, 1.7)
+        cameraYaw: 0,
+        jumpPressed: false,
+        jumpHeld: false,
+        respawnPressed: false,
+      },
+      1 / 60,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+      10,
+    );
+    assert.ok(
+      state.y <= prevY + 0.05,
+      `White Tunnel snapped upward at x=${state.x.toFixed(1)}: y=${state.y.toFixed(2)} > prevY=${prevY.toFixed(2)}`,
+    );
+    prevY = state.y;
+    if (state.x >= 605.3) break;
+  }
+
+  assert.ok(state.x >= 605.0, `expected player to reach Tunnel Bear arena, x=${state.x}`);
+  assert.ok(
+    Math.abs(state.y - 1.7) < 0.05,
+    `expected Tunnel Bear arena floor 1.7, got y=${state.y}`,
+  );
+  assert.equal(state.grounded, true);
 });
 
 test('Six-Hive Row monolith blocks player from walking through front wall at Z=+6.2', () => {
@@ -212,11 +370,14 @@ test('respawn resets player to 1:1 stud spawn (0, 0, -20) and clears velocity', 
   assert.equal(state.z, -18);
 });
 
-
 test('locked progression gates block passage and the required bee count opens them', () => {
   for (const gate of PROGRESSION_GATE_CATALOG) {
     const startZ = gate.z + 3.0;
-    const makeState = () => createInitialPlayerState(gate.x, startZ);
+    const makeState = () => {
+      const s = createInitialPlayerState(gate.x, startZ);
+      s.y = gate.y;
+      return s;
+    };
     const input = {
       forward: 1,
       right: 0,
@@ -228,6 +389,9 @@ test('locked progression gates block passage and the required bee count opens th
 
     const locked = makeState();
     for (let i = 0; i < 60; i++) {
+      locked.y = gate.y;
+      locked.vy = 0;
+      locked.grounded = true;
       stepPlayerPhysics(locked, input, 1 / 60, 0, -20, gate.requiredBees - 1);
     }
     assert.ok(
@@ -237,6 +401,9 @@ test('locked progression gates block passage and the required bee count opens th
 
     const unlocked = makeState();
     for (let i = 0; i < 60; i++) {
+      unlocked.y = gate.y;
+      unlocked.vy = 0;
+      unlocked.grounded = true;
       stepPlayerPhysics(unlocked, input, 1 / 60, 0, -20, gate.requiredBees);
     }
     assert.ok(

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { dampValue } from '../core/loopMath';
-import { sampleGroundHeight } from '../world/worldTerrain';
+import { sampleFloorHeightAt } from '../world/worldTerrain';
 import { PlayerPhysicsState, PlayerStepEvents } from './playerPhysics';
 
 interface DustPuff {
@@ -574,8 +574,8 @@ export class PlayerCharacter {
       this.rightArmPivot.rotation.x = -1.25 + Math.sin(swingT * Math.PI) * 1.35;
     }
 
-    // Grounded contact shadow disc
-    const groundY = sampleGroundHeight(state.x, state.z);
+    // Grounded contact shadow disc (elevation-aware inside caves & overhangs)
+    const groundY = sampleFloorHeightAt(state.x, state.y, state.z);
     const altitude = Math.max(0, state.y - groundY);
     const shadowScale = Math.max(0.42, 1 - altitude * 0.055);
     this.shadowMesh.position.set(state.x, groundY + 0.08, state.z);

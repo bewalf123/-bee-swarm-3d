@@ -1,6 +1,8 @@
 import {
   WORLD_AABB_COLLIDERS,
   clampToPlayableBounds,
+  sampleCeilingHeightAt,
+  sampleFloorHeightAt,
   sampleGroundHeight,
 } from '../world/worldTerrain';
 import { PROGRESSION_GATE_BARRIER_COLLIDERS } from '../world/progressionGateAccess';
@@ -56,9 +58,13 @@ export const PLAYER_PHYSICS_CONFIG = {
 export function createInitialPlayerState(
   spawnX: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
   spawnZ: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+  spawnY?: number,
 ): PlayerPhysicsState {
   const clamped = clampToPlayableBounds(spawnX, spawnZ);
-  const groundY = sampleGroundHeight(clamped.x, clamped.z);
+  const groundY =
+    spawnY !== undefined
+      ? sampleFloorHeightAt(clamped.x, spawnY, clamped.z, PLAYER_PHYSICS_CONFIG.maxStepHeight)
+      : sampleGroundHeight(clamped.x, clamped.z);
   return {
     x: clamped.x,
     y: groundY,
@@ -278,20 +284,31 @@ export function stepPlayerPhysics(
     state.vy *= PLAYER_PHYSICS_CONFIG.jumpCutMultiplier;
   }
 
-  // 4. Axis-separated cliff collision & shared AABB obstacle resolution
+  // 4. Axis-separated multi-floor cliff/ceiling collision & shared AABB obstacle resolution
   const startX = state.x;
   const startZ = state.z;
-  const maxReachableY = state.y + PLAYER_PHYSICS_CONFIG.maxStepHeight;
+  const stepTol = PLAYER_PHYSICS_CONFIG.maxStepHeight;
+  const maxReachableY = state.y + stepTol;
+
+  const canMoveTo = (tx: number, tz: number): boolean => {
+    const floorY = sampleFloorHeightAt(tx, state.y, tz, stepTol);
+    if (floorY > maxReachableY) return false;
+    const ceilY = sampleCeilingHeightAt(tx, state.y, tz);
+    if (ceilY !== null && Math.max(state.y, floorY) + PLAYER_PHYSICS_CONFIG.height > ceilY) {
+      return false;
+    }
+    return true;
+  };
 
   const candX = state.x + state.vx * dt;
-  if (sampleGroundHeight(candX, state.z) <= maxReachableY) {
+  if (canMoveTo(candX, state.z)) {
     state.x = candX;
   } else {
     state.vx = 0;
   }
 
   const candZ = state.z + state.vz * dt;
-  if (sampleGroundHeight(state.x, candZ) <= maxReachableY) {
+  if (canMoveTo(state.x, candZ)) {
     state.z = candZ;
   } else {
     state.vz = 0;
@@ -304,17 +321,28 @@ export function stepPlayerPhysics(
     PLAYER_PHYSICS_CONFIG.radius,
     beeCount,
   );
-  if (sampleGroundHeight(resolved.x, resolved.z) <= maxReachableY) {
+  if (sampleFloorHeightAt(resolved.x, state.y, resolved.z, stepTol) <= maxReachableY) {
     state.x = resolved.x;
     state.z = resolved.z;
   }
 
-  // 5. Vertical gravity & ground snapping
-  const groundY = sampleGroundHeight(state.x, state.z);
+  // 5. Vertical gravity, overhang ceiling clamp & multi-floor ground snapping
+  const groundY = sampleFloorHeightAt(state.x, state.y, state.z, stepTol);
+  const ceilingY = sampleCeilingHeightAt(state.x, state.y, state.z);
   const wasGrounded = state.grounded;
 
   state.vy += PLAYER_PHYSICS_CONFIG.gravity * dt;
   state.y += state.vy * dt;
+
+  if (
+    ceilingY !== null &&
+    state.y + PLAYER_PHYSICS_CONFIG.height > ceilingY
+  ) {
+    state.y = Math.max(groundY, ceilingY - PLAYER_PHYSICS_CONFIG.height);
+    if (state.vy > 0) {
+      state.vy = 0;
+    }
+  }
 
   if (
     wasGrounded &&

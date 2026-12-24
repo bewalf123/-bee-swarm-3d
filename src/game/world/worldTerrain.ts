@@ -7,11 +7,15 @@ export interface MountainTierDef {
   minZ: number;
   maxZ: number;
   elevation: number;
+  /** Optional underside Y for floating/overhanging deck slabs (undefined = solid rock to base). */
+  baseY?: number;
   cliffColor: number;
   grassColor: number;
   /** When true, cap renders as solid un-textured material (e.g. bright yellow 5-Bee floor, tan stone, brown 20-Bee deck). */
   solidCap?: boolean;
   trimColor?: number;
+  /** Provenance confidence from bss_world_reference.json ('low' marks estimated placeholders like Stump +96). */
+  confidenceLevel?: 'high' | 'medium' | 'low';
 }
 
 export interface WorldRampDef {
@@ -29,6 +33,50 @@ export interface WorldRampDef {
   endY: number;
   deckColor: number;
   curbColor: number;
+}
+
+export type CardinalSide = 'north' | 'south' | 'east' | 'west';
+
+export interface OverhangSlopeDef {
+  axis: 'x' | 'z';
+  startCoord: number;
+  endCoord: number;
+  startY: number;
+  endY: number;
+}
+
+/**
+ * True 3D multi-floor volume (cave, building interior under rooftop deck, subterranean tunnel,
+ * or under-lid chamber) with distinct lower floor, interior ceiling underside, and upper roof deck.
+ */
+export interface OverhangVolumeDef {
+  id: string;
+  name: string;
+  zone: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  /** Base lower floor elevation (used when `slope` is omitted, or as flat tail elevation). */
+  floorY: number;
+  /** Optional sloped interior floor (e.g., White Tunnel descending East +64 -> +1.7). */
+  slope?: OverhangSlopeDef;
+  /** Interior ceiling underside Y (or minimum clearance above sloped floor when `ceilingClearance` is set). */
+  ceilingY: number;
+  /** Optional dynamic headroom above a sloped floor (clamped <= ceilingY where covered by roof). */
+  ceilingClearance?: number;
+  /** Top deck elevation above the ceiling slab, or null if only an enclosed tunnel ceiling. */
+  roofY: number | null;
+  /** Optional sub-range where the roof/ceiling starts (e.g., White Tunnel open entry chute before ceiling). */
+  roofedMinX?: number;
+  /** Optional sub-range where the outer upper-terrace roof ends (e.g., White Tunnel exiting beneath 10-Bee deck). */
+  roofDeckMaxX?: number;
+  /** Sides left open as walkable entrances; all other sides generate solid wall colliders + meshes. */
+  openSides: readonly CardinalSide[];
+  floorColor: number;
+  wallColor: number;
+  ceilingColor: number;
+  confidenceLevel: 'high' | 'medium' | 'low';
 }
 
 export type FieldTheme =
@@ -130,6 +178,8 @@ import {
   HIVE_SLOT_IDS,
   type HiveSlotId,
   WORLD_REFERENCE,
+  getFieldReference,
+  getLandmarkReference,
 } from '../../data/worldReferenceLoader';
 
 export { HIVE_SLOT_IDS, type HiveSlotId };
@@ -148,7 +198,7 @@ export interface InteractiveLandmarkDef {
 }
 
 /**
- * Stage 1 (1:1 Roblox stud scale): playable overworld bounds derived from
+ * Stage 1/2 (1:1 Roblox stud scale): playable overworld bounds derived from
  * `WORLD_REFERENCE.coordinate_system.measured_center_bounds_threejs` with outer
  * field/ridge clearance (Pepper Patch / Wind Shrine SW to White Tunnel E to Onett N).
  * Origin (0.0, 0.0, 0.0) = Starter Hive Row Center (Roblox [-98.0, 4.0, 332.0]).
@@ -181,470 +231,958 @@ export const HIVE_SLAB_X_COORDS: readonly number[] = [
   90.0,
 ] as const;
 
+function refFieldElev(id: string, fallback: number): number {
+  return getFieldReference(id)?.elevation_threejs ?? fallback;
+}
+
+function refLandmarkElev(id: string, fallback: number): number {
+  return getLandmarkReference(id)?.elevation_threejs ?? fallback;
+}
+
 /**
- * Calibrated asymmetric zone plateaus matching docs/MAP_REFERENCE_DATABASE.md
- * and default daytime non-Beesmas materials from bss-hive-roof-4k-panorama.png.
+ * Stage 2 Canonical Asymmetric Mountain Terraces (1:1 Roblox studs),
+ * driven directly by `WORLD_REFERENCE` (`src/data/bss_world_reference.json`):
+ * - Starter Basin (Y = 0..1), Clover Plateau (+30), Brown Bear Ridge (+42)
+ * - 5-Bee Terrace (+16, Panda Bear Ridge +31) climbing North (-Z)
+ * - 10-Bee East Plateau (+64, Dapper +76, Stump +96 [low-conf], Science Bear +99)
+ * - 15-Bee Dual-Tier West (Lower Rose/Red HQ +16..+24; Upper Cactus/Pumpkin/Pine +64..+69; Polar +115)
+ * - 20-Bee East Wing (+2..+4) branching East (+X) immediately right of Noob Shop
+ * - 25-Bee East-Offset Summit (+172..+180) centered on Mountain Top (X=+174, Z=-513)
+ * - 30-Bee Northern Ascent (+176..+230) climbing North to Onett's Lid (+89.6, +230, -849.9)
+ * - 35-Bee South/Southwest Cliff Terrace (+61.71..+128) behind the Hive Row
  */
 export const WORLD_TIERS: readonly MountainTierDef[] = [
-  // 20-Bee SE Wing (warm brown earth terrace behind East Hive Row)
+  // --- Zone 1: Starter Zone ---
   {
-    id: 'tier_20_bee',
-    name: '20-Bee Zone',
-    requiredBees: 20,
-    minX: 15.0,
-    maxX: 62.0,
-    minZ: 24.4,
-    maxZ: 67.2,
-    elevation: 1.0,
-    cliffColor: 0x6b533b,
-    grassColor: 0x7d6347,
-    solidCap: true,
+    id: 'tier_mushroom_pad',
+    name: 'Starter Zone',
+    requiredBees: 0,
+    minX: -66.0,
+    maxX: 74.0,
+    minZ: -266.0,
+    maxZ: -166.0,
+    elevation: refFieldElev('mushroom_field', 1.0),
+    cliffColor: 0xaba07e,
+    grassColor: 0x56bd3e,
+    confidenceLevel: 'high',
   },
-  // 35-Bee SW Lower Coconut Terrace
-  {
-    id: 'tier_35_coconut',
-    name: '35-Bee Zone',
-    requiredBees: 35,
-    minX: -42.0,
-    maxX: -16.0,
-    minZ: 22.4,
-    maxZ: 39.0,
-    elevation: 2.0,
-    cliffColor: 0xb6ae97,
-    grassColor: 0xd8d2be,
-    solidCap: true,
-  },
-  // Starter Zone Elevated Clover & Brown Bear Terrace (+3.5)
   {
     id: 'tier_clover',
-    name: 'Clover Terrace',
+    name: 'Clover Plateau',
     requiredBees: 0,
-    minX: 32.0,
-    maxX: 77.0,
-    minZ: -25.8,
-    maxZ: -5.0,
-    elevation: 3.5,
+    minX: 206.0,
+    maxX: 346.0,
+    minZ: -198.0,
+    maxZ: -84.0,
+    elevation: refFieldElev('clover_field', 30.0),
     cliffColor: 0xaba07e,
     grassColor: 0x58bf40,
+    confidenceLevel: 'high',
   },
-  // 5-Bee Terrace: iconic SOLID BRIGHT YELLOW floor (#edd02f) verified in 4K panorama
+  {
+    id: 'tier_brown_bear',
+    name: 'Brown Bear Ridge',
+    requiredBees: 0,
+    minX: 346.0,
+    maxX: 418.0,
+    minZ: -146.0,
+    maxZ: -68.0,
+    elevation: refLandmarkElev('brown_bear', 42.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x55b83e,
+    confidenceLevel: 'high',
+  },
+
+  // --- Zone 2: 5-Bee Terrace (North -Z from Mushroom) ---
   {
     id: 'tier_5_bee',
     name: '5-Bee Zone',
     requiredBees: 5,
-    minX: -27.4,
-    maxX: 61.6,
-    minZ: -59.6,
-    maxZ: -38.0,
-    elevation: 4.5,
+    minX: -128.0,
+    maxX: 284.0,
+    minZ: -402.0,
+    maxZ: -274.0,
+    elevation: refFieldElev('spider_field', 16.0),
     cliffColor: 0xaba07e,
     grassColor: 0xedd02f,
     solidCap: true,
     trimColor: 0xd9b81e,
+    confidenceLevel: 'high',
   },
-  // 35-Bee SW Spirit Bear Plaza (+4.5)
   {
-    id: 'tier_35_spirit',
-    name: '35-Bee Zone',
-    requiredBees: 35,
-    minX: -56.0,
-    maxX: -42.0,
-    minZ: 28.0,
-    maxZ: 48.0,
-    elevation: 4.5,
-    cliffColor: 0xb6ae97,
-    grassColor: 0xd8d2be,
-    solidCap: true,
+    id: 'tier_5_panda',
+    name: '5-Bee Zone',
+    requiredBees: 5,
+    minX: 166.0,
+    maxX: 246.0,
+    minZ: -314.0,
+    maxZ: -274.0,
+    elevation: refLandmarkElev('panda_bear', 31.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x62bd49,
+    confidenceLevel: 'high',
   },
-  // 20-Bee Gummy Claim upper ledge (+5.5)
+
+  // --- Zone 3: 10-Bee East Plateau (+64, Dapper +76, Stump +96, Science +99) ---
   {
-    id: 'tier_20_gummy',
-    name: '20-Bee Zone',
-    requiredBees: 20,
-    minX: 15.0,
-    maxX: 20.5,
-    minZ: 28.6,
-    maxZ: 35.6,
-    elevation: 5.5,
-    cliffColor: 0x735b43,
-    grassColor: 0x9c8266,
-    solidCap: true,
-  },
-  // 35-Bee SW Pepper Patch Terrace (+6.0)
-  {
-    id: 'tier_35_pepper',
-    name: '35-Bee Zone',
-    requiredBees: 35,
-    minX: -75.5,
-    maxX: -56.0,
-    minZ: 30.0,
-    maxZ: 52.0,
-    elevation: 6.0,
-    cliffColor: 0xb6ae97,
-    grassColor: 0xd8d2be,
-    solidCap: true,
-  },
-  // 35-Bee SW Wind Shrine Deck atop Petal Shop Cave (+7.5)
-  {
-    id: 'tier_35_shrine',
-    name: '35-Bee Zone',
-    requiredBees: 35,
-    minX: -75.2,
-    maxX: -57.2,
-    minZ: 10.6,
-    maxZ: 29.2,
-    elevation: 7.5,
-    cliffColor: 0x99a3a8,
-    grassColor: 0xdce2e6,
-    solidCap: true,
-  },
-  // 10-Bee NE Main Deck (+9.5)
-  {
-    id: 'tier_10_bee',
+    id: 'tier_10_bee_main',
     name: '10-Bee Zone',
     requiredBees: 10,
-    minX: 38.0,
-    maxX: 106.0,
-    minZ: -92.0,
-    maxZ: -60.4,
-    elevation: 9.5,
+    minX: 230.0,
+    maxX: 468.0,
+    minZ: -592.0,
+    maxZ: -414.0,
+    elevation: refFieldElev('pineapple_patch', 64.0),
     cliffColor: 0x9c9271,
     grassColor: 0x47b834,
+    confidenceLevel: 'high',
   },
-  // 15-Bee North Main Deck (+9.5)
   {
-    id: 'tier_15_bee_north',
-    name: '15-Bee Zone',
-    requiredBees: 15,
-    minX: -64.0,
-    maxX: 7.4,
-    minZ: -92.0,
-    maxZ: -59.6,
-    elevation: 9.5,
-    cliffColor: 0x9c9271,
-    grassColor: 0x45b532,
-  },
-  // 15-Bee West Arm Deck (+9.5) hosting Blue Cannon, Rose Field, Robo Bear, Red HQ
-  {
-    id: 'tier_15_bee_west',
-    name: '15-Bee Zone',
-    requiredBees: 15,
-    minX: -64.0,
-    maxX: -27.4,
-    minZ: -59.6,
-    maxZ: -4.0,
-    elevation: 9.5,
-    cliffColor: 0x9c9271,
-    grassColor: 0x45b532,
-  },
-  // 15-Bee Badge Bearer's Guild Elevated Platform (+11.0)
-  {
-    id: 'tier_15_badge_guild',
-    name: '15-Bee Zone',
-    requiredBees: 15,
-    minX: -63.8,
-    maxX: -43.0,
-    minZ: -60.8,
-    maxZ: -35.4,
-    elevation: 11.0,
-    cliffColor: 0x8f8567,
-    grassColor: 0x62bd49,
-  },
-  // 10-Bee Science Bear & Yellow Cannon Terrace (+11.5) directly above Blue HQ
-  {
-    id: 'tier_10_science',
+    id: 'tier_10_bee_south_apron',
     name: '10-Bee Zone',
     requiredBees: 10,
-    minX: 59.8,
-    maxX: 72.0,
-    minZ: -57.4,
-    maxZ: -41.4,
-    elevation: 11.5,
-    cliffColor: 0x8f8567,
-    grassColor: 0x949ba3,
-    solidCap: true,
+    minX: 288.0,
+    maxX: 468.0,
+    minZ: -414.0,
+    maxZ: -358.0,
+    elevation: refLandmarkElev('instant_conv_10', 64.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x47b834,
+    confidenceLevel: 'high',
   },
-  // 10-Bee Dapper Bear Hilltop & Retro Portal (+12.5)
   {
     id: 'tier_10_dapper',
     name: '10-Bee Zone',
     requiredBees: 10,
-    minX: 72.0,
-    maxX: 123.6,
-    minZ: -114.4,
-    maxZ: -92.0,
-    elevation: 12.5,
+    minX: 406.0,
+    maxX: 468.0,
+    minZ: -476.0,
+    maxZ: -424.0,
+    elevation: refLandmarkElev('dapper_bear_shop', 76.0),
     cliffColor: 0x8a8268,
     grassColor: 0x8e8679,
     solidCap: true,
+    confidenceLevel: 'low',
   },
-  // 15-Bee Polar Bear Mid-Cliff Ledge & L-Ramp Elbow (+14.0)
   {
-    id: 'tier_15_polar_ledge',
+    id: 'tier_10_stump',
+    name: '10-Bee Zone',
+    requiredBees: 10,
+    minX: 468.0,
+    maxX: 584.0,
+    minZ: -568.0,
+    maxZ: -446.0,
+    elevation: refFieldElev('stump_field', 96.0),
+    cliffColor: 0x7c5a3c,
+    grassColor: 0x9b7653,
+    solidCap: true,
+    confidenceLevel: 'low',
+  },
+  {
+    id: 'tier_10_science',
+    name: '10-Bee Zone',
+    requiredBees: 10,
+    minX: 326.0,
+    maxX: 404.0,
+    minZ: -358.0,
+    maxZ: -292.0,
+    elevation: refLandmarkElev('science_bear', 99.0),
+    cliffColor: 0x8f8567,
+    grassColor: 0x949ba3,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+
+  // --- Zone 4: 15-Bee Dual-Tier West (Lower Rose/Red HQ +16..+24; Upper +64..+115) ---
+  {
+    id: 'tier_15_lower_connector',
     name: '15-Bee Zone',
     requiredBees: 15,
-    minX: -4.6,
-    maxX: 1.4,
-    minZ: -65.6,
-    maxZ: -58.8,
-    elevation: 14.0,
+    minX: -158.0,
+    maxX: -128.0,
+    minZ: -322.0,
+    maxZ: -274.0,
+    elevation: refFieldElev('rose_field', 16.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x5ab840,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_15_lower_red',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -302.0,
+    maxX: -158.0,
+    minZ: -292.0,
+    maxZ: -74.0,
+    elevation: refFieldElev('rose_field', 16.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x4fb53b,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_15_robo_ledge',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -308.0,
+    maxX: -260.0,
+    minZ: -178.0,
+    maxZ: -148.0,
+    elevation: refLandmarkElev('robo_bear_shop', 24.0),
+    cliffColor: 0x7b838e,
+    grassColor: 0x9ba3ad,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_15_upper',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -316.0,
+    maxX: -28.0,
+    minZ: -578.0,
+    maxZ: -392.0,
+    elevation: refFieldElev('cactus_field', 64.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x45b532,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_15_east_apron',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -28.0,
+    maxX: 16.0,
+    minZ: -548.0,
+    maxZ: -454.0,
+    elevation: refFieldElev('cactus_field', 64.0),
+    cliffColor: 0x9c9271,
+    grassColor: 0x45b532,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_15_blue_cannon_cliff',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -222.0,
+    maxX: -158.0,
+    minZ: -378.0,
+    maxZ: -292.0,
+    elevation: refLandmarkElev('blue_cannon', 69.0),
+    cliffColor: 0x8f8567,
+    grassColor: 0x5cb846,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_15_polar',
+    name: '15-Bee Zone',
+    requiredBees: 15,
+    minX: -28.0,
+    maxX: 26.0,
+    minZ: -454.0,
+    maxZ: -392.0,
+    elevation: refLandmarkElev('polar_bear', 115.0),
     cliffColor: 0x948b6e,
     grassColor: 0xc2b99b,
     solidCap: true,
+    confidenceLevel: 'high',
   },
+
+  // --- Zone 5: 20-Bee East Wing (East +X right of Noob Shop) ---
   {
-    id: 'tier_15_ramp_elbow',
-    name: '15-Bee Zone',
-    requiredBees: 15,
-    minX: 1.4,
-    maxX: 7.0,
-    minZ: -61.6,
-    maxZ: -58.8,
-    elevation: 14.0,
-    cliffColor: 0x8d8f94,
-    grassColor: 0x9ea2a8,
+    id: 'tier_20_bee_plaza',
+    name: '20-Bee Zone',
+    requiredBees: 20,
+    minX: 224.0,
+    maxX: 258.0,
+    minZ: -62.0,
+    maxZ: 20.0,
+    elevation: refLandmarkElev('stinger_shop', 2.0),
+    cliffColor: 0x6b533b,
+    grassColor: 0x7d6347,
     solidCap: true,
+    confidenceLevel: 'medium',
   },
-  // 25-Bee Mountain Top Entry Ledge (top of Leg 2 right before Lion Bee Gate)
   {
-    id: 'tier_25_entry',
-    name: 'Mountain Top',
-    requiredBees: 25,
-    minX: 31.0,
-    maxX: 38.0,
-    minZ: -64.2,
-    maxZ: -59.0,
-    elevation: 18.5,
-    cliffColor: 0x8e8569,
-    grassColor: 0x9ea2a8,
+    id: 'tier_20_ant_arena',
+    name: '20-Bee Zone',
+    requiredBees: 20,
+    minX: 258.0,
+    maxX: 396.0,
+    minZ: -52.0,
+    maxZ: 12.0,
+    elevation: refFieldElev('ant_field', 4.0),
+    cliffColor: 0x634b35,
+    grassColor: 0x735b43,
     solidCap: true,
+    confidenceLevel: 'medium',
   },
-  // 25-Bee Dead-Center North Summit (+18.5)
+
+  // --- Zone 6: 25-Bee East-Offset Summit (Mountain Top X=+174, Z=-513, Y=+172) ---
   {
-    id: 'tier_25_bee',
-    name: 'Mountain Top',
+    id: 'tier_25_mountain_top',
+    name: '25-Bee Zone',
     requiredBees: 25,
-    minX: 7.5,
-    maxX: 38.0,
-    minZ: -96.8,
-    maxZ: -64.2,
-    elevation: 18.5,
+    minX: 88.0,
+    maxX: 256.0,
+    minZ: -582.0,
+    maxZ: -434.0,
+    elevation: refFieldElev('mountain_top_field', 172.0),
     cliffColor: 0x8e8569,
     grassColor: 0x56b640,
+    confidenceLevel: 'high',
   },
-  // 30-Bee Narrow White Stone Bridge over Void Chasm (+18.5)
   {
-    id: 'tier_30_bridge',
+    id: 'tier_25_ticket_ledge',
+    name: '25-Bee Zone',
+    requiredBees: 25,
+    minX: 68.0,
+    maxX: 108.0,
+    minZ: -576.0,
+    maxZ: -536.0,
+    elevation: refLandmarkElev('ticket_shop_25', 180.0),
+    cliffColor: 0x8a8268,
+    grassColor: 0x9ea2a8,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+
+  // --- Zone 7: 30-Bee Northern Ascent (+176..+230 to Onett's Lid, 0 fields) ---
+  {
+    id: 'tier_30_bear_gate_entry',
     name: '30-Bee Zone',
     requiredBees: 30,
-    minX: 19.4,
-    maxX: 25.6,
-    minZ: -115.4,
-    maxZ: -96.8,
-    elevation: 18.5,
-    cliffColor: 0x94a3b8,
+    minX: 112.0,
+    maxX: 172.0,
+    minZ: -618.0,
+    maxZ: -582.0,
+    elevation: refLandmarkElev('bear_gate', 176.0),
+    cliffColor: 0x847b62,
+    grassColor: 0x9ea2a8,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_30_nectar_terrace',
+    name: '30-Bee Zone',
+    requiredBees: 30,
+    minX: 98.0,
+    maxX: 164.0,
+    minZ: -670.0,
+    maxZ: -632.0,
+    elevation: refLandmarkElev('nectar_pot', 188.0),
+    cliffColor: 0x847b62,
+    grassColor: 0xc2b99b,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_30_mid_landing',
+    name: '30-Bee Zone',
+    requiredBees: 30,
+    minX: 18.0,
+    maxX: 146.0,
+    minZ: -802.0,
+    maxZ: -700.0,
+    elevation: refLandmarkElev('shadow_bear', 200.0),
+    cliffColor: 0x7a725a,
     grassColor: 0xd4dbe3,
     solidCap: true,
+    confidenceLevel: 'medium',
   },
-  // 30-Bee Onett's Platform (+18.5, zero flower fields)
   {
-    id: 'tier_30_bee',
+    id: 'tier_30_lid_west_bridge',
     name: '30-Bee Zone',
     requiredBees: 30,
-    minX: 12.2,
-    maxX: 33.2,
-    minZ: -148.4,
-    maxZ: -115.4,
-    elevation: 18.5,
-    cliffColor: 0x7a725a,
-    grassColor: 0x45b833,
+    minX: 18.0,
+    maxX: 40.0,
+    minZ: -866.0,
+    maxZ: -834.0,
+    elevation: refLandmarkElev('onett_npc', 230.0),
+    baseY: 224.0,
+    cliffColor: 0xc79e1c,
+    grassColor: 0xf2cf2d,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+
+  // --- Zone 8: 35-Bee South/Southwest Cliff Terrace (+61.71..+128 behind Hive Row) ---
+  {
+    id: 'tier_35_switchback_mid',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -244.0,
+    maxX: -196.0,
+    minZ: 24.0,
+    maxZ: 74.0,
+    elevation: 34.0,
+    cliffColor: 0xb6ae97,
+    grassColor: 0xd8d2be,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_35_gate_pad',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -154.0,
+    maxX: -124.0,
+    minZ: 56.0,
+    maxZ: 76.0,
+    elevation: refLandmarkElev('windy_bee_gate', 68.0),
+    cliffColor: 0xb6ae97,
+    grassColor: 0xd8d2be,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_35_coconut',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -222.0,
+    maxX: -96.0,
+    minZ: 76.0,
+    maxZ: 182.0,
+    elevation: refFieldElev('coconut_field', 68.0),
+    cliffColor: 0xb6ae97,
+    grassColor: 0xd8d2be,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_35_crab_flank',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -86.0,
+    maxX: -64.0,
+    minZ: 132.0,
+    maxZ: 176.0,
+    elevation: refLandmarkElev('coconut_crab_plate', 61.71),
+    cliffColor: 0xa89f88,
+    grassColor: 0xcbc4ae,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_35_spirit_petal',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -272.0,
+    maxX: -222.0,
+    minZ: 132.0,
+    maxZ: 204.0,
+    elevation: refLandmarkElev('spirit_bear', 76.0),
+    cliffColor: 0xb6ae97,
+    grassColor: 0xe3dfd3,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_35_pepper',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -454.0,
+    maxX: -308.0,
+    minZ: 136.0,
+    maxZ: 236.0,
+    elevation: refFieldElev('pepper_patch', 120.0),
+    cliffColor: 0xb08b72,
+    grassColor: 0xd8d2be,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_35_wind_shrine',
+    name: '35-Bee Zone',
+    requiredBees: 35,
+    minX: -492.0,
+    maxX: -454.0,
+    minZ: 152.0,
+    maxZ: 218.0,
+    elevation: refLandmarkElev('wind_shrine', 128.0),
+    cliffColor: 0x99a3a8,
+    grassColor: 0xdce2e6,
+    solidCap: true,
+    confidenceLevel: 'medium',
   },
 ] as const;
 
 /**
- * Color-coded walkable cardinal ramps (North/South and East/West),
- * including the sole bright yellow 0->5 ramp, bright blue 5->10 and 5->15 ramps,
- * and the two-leg L-shaped 15->25 stone ramp climbing past Polar Bear into Lion Bee Gate.
+ * Four Canonical True-3D Multi-Floor Overhang Volumes (Stage 2):
+ * 1. King Beetle's Lair (Y = -1) directly beneath Clover Field (Y = +30)
+ * 2. Star Hall (Y = +24) directly atop Noob Shop (Y = +0.6)
+ * 3. White Tunnel descending East from instant_conv_10 (380, 64, -394) to Tunnel Bear (605.3, 1.7, -377.7)
+ * 4. Shadow Bear ledge (Y = +200) directly beneath Onett's Giant Honeycomb Lid (Y = +230)
+ */
+export const WORLD_OVERHANGS: readonly OverhangVolumeDef[] = [
+  {
+    id: 'king_beetle_lair',
+    name: "King Beetle's Lair",
+    zone: 'Starter Zone',
+    minX: 244.0,
+    maxX: 336.0,
+    minZ: -204.0,
+    maxZ: -120.0,
+    floorY: refLandmarkElev('king_beetle_lair', -1.0),
+    ceilingY: 22.0,
+    roofY: refFieldElev('clover_field', 30.0),
+    openSides: ['north'],
+    floorColor: 0x26342a,
+    wallColor: 0x2f4d34,
+    ceilingColor: 0x3b4a3e,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'star_hall_overhang',
+    name: 'Star Hall & Noob Shop',
+    zone: 'Starter Zone',
+    minX: 156.0,
+    maxX: 212.0,
+    minZ: -62.0,
+    maxZ: -14.0,
+    floorY: refLandmarkElev('noob_shop', 0.6),
+    ceilingY: 20.0,
+    roofY: refLandmarkElev('star_hall', 24.0),
+    openSides: ['west', 'south'],
+    floorColor: 0x5c6638,
+    wallColor: 0x4f5a30,
+    ceilingColor: 0xf0d235,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'white_tunnel',
+    name: 'White Tunnel (Tunnel Bear)',
+    zone: '10-Bee Zone',
+    minX: 380.0,
+    maxX: 626.0,
+    minZ: -406.0,
+    maxZ: -366.0,
+    floorY: refLandmarkElev('tunnel_bear_tunnel', 1.7),
+    slope: {
+      axis: 'x',
+      startCoord: 380.0,
+      endCoord: 590.0,
+      startY: refLandmarkElev('instant_conv_10', 64.0),
+      endY: refLandmarkElev('tunnel_bear_tunnel', 1.7),
+    },
+    ceilingY: 60.0,
+    ceilingClearance: 20.0,
+    roofY: refLandmarkElev('instant_conv_10', 64.0),
+    roofedMinX: 424.0,
+    roofDeckMaxX: 468.0,
+    openSides: ['west'],
+    floorColor: 0xe8edf2,
+    wallColor: 0xf4f7fa,
+    ceilingColor: 0xdde4ec,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'shadow_bear_under_onett',
+    name: "Shadow Bear & Onett's Lid",
+    zone: '30-Bee Zone',
+    minX: 40.0,
+    maxX: 140.0,
+    minZ: -898.0,
+    maxZ: -802.0,
+    floorY: refLandmarkElev('shadow_bear', 200.0),
+    ceilingY: 224.0,
+    roofY: refLandmarkElev('onett_npc', 230.0),
+    openSides: ['south', 'west', 'east'],
+    floorColor: 0x2c303a,
+    wallColor: 0x232730,
+    ceilingColor: 0xf2cf2d,
+    confidenceLevel: 'high',
+  },
+] as const;
+
+/**
+ * Canonical 1:1 Roblox stud walkable ramps & staircases connecting all 8 elevation zones.
+ * Every ramp matches its start/end terrace elevations monotonically with gentle climb slopes.
  */
 export const WORLD_RAMPS: readonly WorldRampDef[] = [
-  // Sole 0->5 bright yellow ramp between Mushroom and Blue Flower
+  // Starter -> Clover Plateau (+0 -> +30)
   {
-    id: 'ramp_0_to_5_yellow',
-    axis: 'z',
-    centerX: 15.8,
-    width: 7.4,
-    startZ: -21.6,
-    endZ: -38.0,
-    startY: 0,
-    endY: 4.5,
-    deckColor: 0xedd02f,
-    curbColor: 0xc9ab1a,
-  },
-  // Grassy Starter->Clover ramp climbing East onto Clover Terrace (+3.5)
-  {
-    id: 'ramp_0_to_clover',
+    id: 'ramp_starter_to_clover',
     axis: 'x',
-    centerX: 28.8,
-    centerZ: -16.2,
-    width: 5.0,
-    startX: 25.6,
-    endX: 32.0,
-    startZ: -18.7,
-    endZ: -13.7,
-    startY: 0,
-    endY: 3.5,
+    centerX: 177.0,
+    centerZ: -140.0,
+    width: 16.0,
+    startX: 148.0,
+    endX: 206.0,
+    startZ: -148.0,
+    endZ: -132.0,
+    startY: 0.0,
+    endY: 30.0,
     deckColor: 0x58bf40,
     curbColor: 0x3b9129,
   },
-  // Bright royal-blue 5->10 ramp East of Bamboo climbing North into 10-Bee Brave Gate
+  // Clover Plateau -> Brown Bear Ridge (+30 -> +42)
   {
-    id: 'ramp_5_to_10_blue',
-    axis: 'z',
-    centerX: 55.8,
-    width: 7.2,
-    startZ: -51.4,
-    endZ: -60.4,
-    startY: 4.5,
-    endY: 9.5,
-    deckColor: 0x4b87d6,
-    curbColor: 0x3569b0,
+    id: 'ramp_clover_to_brown_bear',
+    axis: 'x',
+    centerX: 336.0,
+    centerZ: -104.0,
+    width: 14.0,
+    startX: 326.0,
+    endX: 346.0,
+    startZ: -111.0,
+    endZ: -97.0,
+    startY: 30.0,
+    endY: 42.0,
+    deckColor: 0x58bf40,
+    curbColor: 0x3b9129,
   },
-  // Bright royal-blue 5->15 ramp West of Strawberry climbing North into 15-Bee Honey Gate
+  // Starter Mushroom -> 5-Bee Basic Bee Gate (+1 -> +16)
   {
-    id: 'ramp_5_to_15_blue',
+    id: 'ramp_0_to_5_basic_gate',
     axis: 'z',
-    centerX: -23.8,
-    width: 7.2,
-    startZ: -49.6,
-    endZ: -59.6,
-    startY: 4.5,
-    endY: 9.5,
-    deckColor: 0x4b87d6,
-    curbColor: 0x3569b0,
+    centerX: 25.0,
+    width: 16.0,
+    startZ: -250.0,
+    endZ: -274.0,
+    startY: 1.0,
+    endY: 16.0,
+    deckColor: 0xedd02f,
+    curbColor: 0xc9ab1a,
   },
-  // 10-Bee -> Science Bear & Yellow Cannon ramp climbing South
+  // 5-Bee Terrace -> Panda Bear Ridge (+16 -> +31)
   {
-    id: 'ramp_10_to_science',
-    axis: 'z',
-    centerX: 65.0,
-    width: 4.8,
-    startZ: -60.4,
-    endZ: -57.4,
-    startY: 9.5,
-    endY: 11.5,
-    deckColor: 0x9da3aa,
-    curbColor: 0x7b828a,
+    id: 'ramp_5_to_panda',
+    axis: 'x',
+    centerX: 153.0,
+    centerZ: -296.0,
+    width: 14.0,
+    startX: 140.0,
+    endX: 166.0,
+    startZ: -303.0,
+    endZ: -289.0,
+    startY: 16.0,
+    endY: 31.0,
+    deckColor: 0xedd02f,
+    curbColor: 0xc9ab1a,
   },
-  // 10-Bee -> Dapper Bear Hilltop ramp climbing North (West of Stump Field)
+  // 5-Bee East (beside Bamboo) -> 10-Bee Brave Bee Gate (+16 -> +64)
+  {
+    id: 'ramp_5_to_10_brave_gate',
+    axis: 'z',
+    centerX: 276.0,
+    width: 14.0,
+    startZ: -342.0,
+    endZ: -414.0,
+    startY: 16.0,
+    endY: 64.0,
+    deckColor: 0xd94848,
+    curbColor: 0xa82e2e,
+  },
+  // 10-Bee Main -> Dapper Bear Nook (+64 -> +76)
   {
     id: 'ramp_10_to_dapper',
-    axis: 'z',
-    centerX: 75.2,
-    width: 4.8,
-    startZ: -86.2,
-    endZ: -92.0,
-    startY: 9.5,
-    endY: 12.5,
+    axis: 'x',
+    centerX: 395.0,
+    centerZ: -450.0,
+    width: 14.0,
+    startX: 384.0,
+    endX: 406.0,
+    startZ: -457.0,
+    endZ: -443.0,
+    startY: 64.0,
+    endY: 76.0,
     deckColor: 0x9d947b,
     curbColor: 0x7a725d,
   },
-  // L-shaped 15->25 Stone Ramp Leg 1: climbs South (+Z) from 15-Bee Deck to Polar Bear Ledge (+14.0)
+  // Dapper Bear Nook -> Stump Field Plateau (+76 -> +96)
   {
-    id: 'ramp_15_to_25_leg1',
-    axis: 'z',
-    centerX: 4.2,
-    width: 5.4,
-    startZ: -85.4,
-    endZ: -61.6,
-    startY: 9.5,
-    endY: 14.0,
-    deckColor: 0x8d9196,
-    curbColor: 0x6c7075,
-  },
-  // L-shaped 15->25 Stone Ramp Leg 2: climbs East (+X) across central cliff face into 25-Bee Lion Gate (+18.5)
-  {
-    id: 'ramp_15_to_25_leg2',
+    id: 'ramp_dapper_to_stump',
     axis: 'x',
-    centerX: 19.0,
-    centerZ: -61.6,
-    width: 5.2,
-    startX: 7.0,
-    endX: 31.0,
-    startZ: -64.2,
-    endZ: -59.0,
-    startY: 14.0,
-    endY: 18.5,
+    centerX: 451.0,
+    centerZ: -462.0,
+    width: 14.0,
+    startX: 434.0,
+    endX: 468.0,
+    startZ: -469.0,
+    endZ: -455.0,
+    startY: 76.0,
+    endY: 96.0,
+    deckColor: 0x8b6340,
+    curbColor: 0x69492c,
+  },
+  // 10-Bee South Apron -> Science Bear & Yellow Cannon Ledge (+64 -> +99)
+  {
+    id: 'ramp_10_to_science',
+    axis: 'z',
+    centerX: 338.0,
+    width: 14.0,
+    startZ: -414.0,
+    endZ: -358.0,
+    startY: 64.0,
+    endY: 99.0,
+    deckColor: 0x9da3aa,
+    curbColor: 0x7b828a,
+  },
+  // 5-Bee West -> 15-Bee Upper Shelf / Honey Bee Gate (+16 -> +64)
+  {
+    id: 'ramp_5_to_15_honey_gate',
+    axis: 'z',
+    centerX: -122.0,
+    width: 12.0,
+    startZ: -320.0,
+    endZ: -392.0,
+    startY: 16.0,
+    endY: 64.0,
+    deckColor: 0x4b87d6,
+    curbColor: 0x3569b0,
+  },
+  // 15-Bee Upper -> Blue Cannon Cliff Overlook (+64 -> +69)
+  {
+    id: 'ramp_15_to_blue_cannon',
+    axis: 'z',
+    centerX: -189.0,
+    width: 14.0,
+    startZ: -392.0,
+    endZ: -378.0,
+    startY: 64.0,
+    endY: 69.0,
+    deckColor: 0x5cb846,
+    curbColor: 0x3f8f2d,
+  },
+  // 15-Bee Lower Rose/Red Shelf -> Robo Bear Shop Ledge (+16 -> +24)
+  {
+    id: 'ramp_rose_to_robo',
+    axis: 'x',
+    centerX: -252.0,
+    centerZ: -158.0,
+    width: 12.0,
+    startX: -244.0,
+    endX: -260.0,
+    startZ: -164.0,
+    endZ: -152.0,
+    startY: 16.0,
+    endY: 24.0,
     deckColor: 0x8d9196,
     curbColor: 0x6c7075,
   },
-  // Starter -> 20-Bee SE Wing entry ramp (+1.0)
+  // 15-Bee Upper East Apron -> Polar Bear Ridge (+64 -> +115)
   {
-    id: 'ramp_0_to_20',
+    id: 'ramp_15_to_polar',
     axis: 'z',
-    centerX: 25.6,
-    width: 6.4,
-    startZ: 20.0,
-    endZ: 24.4,
-    startY: 0,
-    endY: 1.0,
+    centerX: -6.0,
+    width: 16.0,
+    startZ: -526.0,
+    endZ: -454.0,
+    startY: 64.0,
+    endY: 115.0,
+    deckColor: 0x8d9196,
+    curbColor: 0x6c7075,
+  },
+  // Polar Bear Ridge -> 25-Bee Mountain Top / Lion Bee Gate (+115 -> +172)
+  {
+    id: 'ramp_polar_to_25_lion_gate',
+    axis: 'x',
+    centerX: 49.0,
+    centerZ: -444.0,
+    width: 16.0,
+    startX: 10.0,
+    endX: 88.0,
+    startZ: -452.0,
+    endZ: -436.0,
+    startY: 115.0,
+    endY: 172.0,
+    deckColor: 0x8d9196,
+    curbColor: 0x6c7075,
+  },
+  // 25-Bee Mountain Top -> 25-Bee Ticket Shop Rim (+172 -> +180)
+  {
+    id: 'ramp_25_to_ticket_shop',
+    axis: 'x',
+    centerX: 115.0,
+    centerZ: -554.0,
+    width: 14.0,
+    startX: 122.0,
+    endX: 108.0,
+    startZ: -561.0,
+    endZ: -547.0,
+    startY: 172.0,
+    endY: 180.0,
+    deckColor: 0x9ea2a8,
+    curbColor: 0x7a7f87,
+  },
+  // Starter East (beside Noob Shop) -> 20-Bee Ant Gate Plaza (+0 -> +2)
+  {
+    id: 'ramp_0_to_20_ant_gate',
+    axis: 'x',
+    centerX: 220.0,
+    centerZ: -25.0,
+    width: 14.0,
+    startX: 216.0,
+    endX: 224.0,
+    startZ: -32.0,
+    endZ: -18.0,
+    startY: 0.0,
+    endY: 2.0,
     deckColor: 0x8a6d4f,
     curbColor: 0x6b533b,
   },
-  // 35-Bee SW Entry -> Coconut Terrace (+2.0)
+  // 20-Bee Plaza -> Ant Challenge Field (+2 -> +4)
   {
-    id: 'ramp_35_to_coconut',
+    id: 'ramp_20_plaza_to_ant',
     axis: 'x',
-    centerX: -44.0,
-    centerZ: 26.5,
-    width: 4.8,
-    startX: -46.0,
-    endX: -42.0,
-    startZ: 24.1,
-    endZ: 28.9,
-    startY: 0,
-    endY: 2.0,
-    deckColor: 0xd4ceba,
-    curbColor: 0xb2ab95,
+    centerX: 254.0,
+    centerZ: -22.0,
+    width: 14.0,
+    startX: 250.0,
+    endX: 258.0,
+    startZ: -29.0,
+    endZ: -15.0,
+    startY: 2.0,
+    endY: 4.0,
+    deckColor: 0x7d6347,
+    curbColor: 0x5c4630,
   },
-  // 35-Bee SW Entry -> Spirit Bear Plaza (+4.5)
+  // 25-Bee Mountain Top -> 30-Bee Bear Gate Entry (+172 -> +176)
   {
-    id: 'ramp_35_to_spirit',
+    id: 'ramp_25_to_30_entry',
     axis: 'z',
-    centerX: -50.2,
-    width: 4.8,
-    startZ: 21.0,
-    endZ: 28.0,
-    startY: 0,
-    endY: 4.5,
+    centerX: 140.0,
+    width: 18.0,
+    startZ: -574.0,
+    endZ: -582.0,
+    startY: 172.0,
+    endY: 176.0,
+    deckColor: 0x9ea2a8,
+    curbColor: 0x7a7f87,
+  },
+  // 30-Bee Bear Gate -> Nectar Pot Terrace (+176 -> +188)
+  {
+    id: 'ramp_30_gate_to_nectar',
+    axis: 'z',
+    centerX: 132.0,
+    width: 18.0,
+    startZ: -614.0,
+    endZ: -632.0,
+    startY: 176.0,
+    endY: 188.0,
+    deckColor: 0xb8c0ca,
+    curbColor: 0x8e98a4,
+  },
+  // 30-Bee Nectar Pot Terrace -> Shadow Bear Level Landing (+188 -> +200)
+  {
+    id: 'ramp_30_nectar_to_mid',
+    axis: 'z',
+    centerX: 114.0,
+    width: 18.0,
+    startZ: -670.0,
+    endZ: -700.0,
+    startY: 188.0,
+    endY: 200.0,
+    deckColor: 0xcad2dc,
+    curbColor: 0x94a3b8,
+  },
+  // 30-Bee Shadow Bear Landing -> Onett's Giant Honeycomb Lid (+200 -> +230)
+  {
+    id: 'ramp_30_to_onett_lid',
+    axis: 'z',
+    centerX: 29.0,
+    width: 16.0,
+    startZ: -784.0,
+    endZ: -834.0,
+    startY: 200.0,
+    endY: 230.0,
+    deckColor: 0xf2cf2d,
+    curbColor: 0xc9ab1a,
+  },
+  // Starter South-West -> 35-Bee Switchback Mid Landing (+0 -> +34)
+  {
+    id: 'ramp_0_to_35_lower',
+    axis: 'x',
+    centerX: -168.0,
+    centerZ: 34.0,
+    width: 16.0,
+    startX: -140.0,
+    endX: -196.0,
+    startZ: 26.0,
+    endZ: 42.0,
+    startY: 0.0,
+    endY: 34.0,
     deckColor: 0xd4ceba,
     curbColor: 0xb2ab95,
   },
-  // 35-Bee Spirit Plaza -> Pepper Patch Terrace (+4.5 -> +6.0)
+  // 35-Bee Switchback Mid -> Windy Bee Gate / Coconut Plateau (+34 -> +68)
+  {
+    id: 'ramp_35_mid_to_gate',
+    axis: 'x',
+    centerX: -178.0,
+    centerZ: 65.0,
+    width: 16.0,
+    startX: -206.0,
+    endX: -150.0,
+    startZ: 57.0,
+    endZ: 73.0,
+    startY: 34.0,
+    endY: 68.0,
+    deckColor: 0xd4ceba,
+    curbColor: 0xb2ab95,
+  },
+  // 35-Bee Coconut Crab Flank (+61.71) <-> Coconut Field Plateau (+68)
+  {
+    id: 'ramp_coconut_to_crab_flank',
+    axis: 'x',
+    centerX: -91.0,
+    centerZ: 154.0,
+    width: 14.0,
+    startX: -86.0,
+    endX: -96.0,
+    startZ: 147.0,
+    endZ: 161.0,
+    startY: 61.71,
+    endY: 68.0,
+    deckColor: 0xcbc4ae,
+    curbColor: 0xa89f88,
+  },
+  // 35-Bee Coconut Plateau -> Spirit Bear & Petal Shop (+68 -> +76)
+  {
+    id: 'ramp_coconut_to_spirit',
+    axis: 'x',
+    centerX: -215.0,
+    centerZ: 174.0,
+    width: 12.0,
+    startX: -208.0,
+    endX: -222.0,
+    startZ: 168.0,
+    endZ: 180.0,
+    startY: 68.0,
+    endY: 76.0,
+    deckColor: 0xe3dfd3,
+    curbColor: 0xb6ae97,
+  },
+  // 35-Bee Spirit Bear Alcove -> Pepper Patch Plateau (+76 -> +120)
   {
     id: 'ramp_spirit_to_pepper',
     axis: 'x',
-    centerX: -54.0,
-    centerZ: 40.0,
-    width: 4.8,
-    startX: -52.0,
-    endX: -56.0,
-    startZ: 37.6,
-    endZ: 42.4,
-    startY: 4.5,
-    endY: 6.0,
+    centerX: -279.0,
+    centerZ: 174.0,
+    width: 14.0,
+    startX: -250.0,
+    endX: -308.0,
+    startZ: 167.0,
+    endZ: 181.0,
+    startY: 76.0,
+    endY: 120.0,
     deckColor: 0xd4ceba,
     curbColor: 0xb2ab95,
   },
-  // 35-Bee Pepper Terrace -> Wind Shrine Deck (+6.0 -> +7.5)
+  // 35-Bee Pepper Patch -> Wind Shrine Ridge (+120 -> +128)
   {
     id: 'ramp_pepper_to_shrine',
-    axis: 'z',
-    centerX: -61.5,
-    width: 4.6,
-    startZ: 32.0,
-    endZ: 29.2,
-    startY: 6.0,
-    endY: 7.5,
+    axis: 'x',
+    centerX: -448.0,
+    centerZ: 185.0,
+    width: 16.0,
+    startX: -442.0,
+    endX: -454.0,
+    startZ: 177.0,
+    endZ: 193.0,
+    startY: 120.0,
+    endY: 128.0,
     deckColor: 0xcbd5df,
     curbColor: 0x9aa8b6,
   },
@@ -1008,6 +1546,83 @@ export const PORTAL_INSTANCED_FIELDS: readonly PortalInstancedFieldDef[] = [
 ] as const;
 
 /**
+ * Auto-generated solid perimeter wall & roof-slab AABB colliders for all 4 canonical
+ * multi-floor overhangs (leaving `openSides` unobstructed for player & camera entry).
+ */
+export const WORLD_OVERHANG_COLLIDERS: readonly AabbCollider[] = WORLD_OVERHANGS.flatMap(
+  (ov): AabbCollider[] => {
+    const wallT = 2.0;
+    const baseWallMinY = ov.slope
+      ? Math.min(ov.slope.startY, ov.slope.endY)
+      : ov.floorY;
+    const wallTopY = ov.roofY !== null ? ov.roofY : ov.ceilingY;
+    const boxes: AabbCollider[] = [];
+
+    if (!ov.openSides.includes('north')) {
+      boxes.push({
+        id: `${ov.id}_wall_north`,
+        minX: ov.minX,
+        maxX: ov.maxX,
+        minZ: ov.minZ - wallT,
+        maxZ: ov.minZ,
+        minY: baseWallMinY,
+        maxY: wallTopY,
+        blocksCamera: true,
+      });
+    }
+    if (!ov.openSides.includes('south')) {
+      boxes.push({
+        id: `${ov.id}_wall_south`,
+        minX: ov.minX,
+        maxX: ov.maxX,
+        minZ: ov.maxZ,
+        maxZ: ov.maxZ + wallT,
+        minY: baseWallMinY,
+        maxY: wallTopY,
+        blocksCamera: true,
+      });
+    }
+    if (!ov.openSides.includes('west')) {
+      boxes.push({
+        id: `${ov.id}_wall_west`,
+        minX: ov.minX - wallT,
+        maxX: ov.minX,
+        minZ: ov.minZ,
+        maxZ: ov.maxZ,
+        minY: baseWallMinY,
+        maxY: wallTopY,
+        blocksCamera: true,
+      });
+    }
+    if (!ov.openSides.includes('east')) {
+      boxes.push({
+        id: `${ov.id}_wall_east`,
+        minX: ov.maxX,
+        maxX: ov.maxX + wallT,
+        minZ: ov.minZ,
+        maxZ: ov.maxZ,
+        minY: baseWallMinY,
+        maxY: wallTopY,
+        blocksCamera: true,
+      });
+    }
+    if (ov.roofY !== null) {
+      boxes.push({
+        id: `${ov.id}_ceiling_slab`,
+        minX: ov.roofedMinX ?? ov.minX,
+        maxX: ov.roofDeckMaxX ?? ov.maxX,
+        minZ: ov.minZ,
+        maxZ: ov.maxZ,
+        minY: ov.ceilingY,
+        maxY: ov.roofY,
+        blocksCamera: true,
+      });
+    }
+    return boxes;
+  },
+);
+
+/**
  * Solid world AABB colliders shared by player physics AND follow-camera wall pull-in.
  */
 export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
@@ -1022,7 +1637,7 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
     maxY: 54.0,
     blocksCamera: true,
   },
-  // Noob Shop dark olive building + Rooftop Star Hall (East side of Starter Meadow)
+  // Noob Shop dark olive building + Rooftop Star Hall (legacy Stage 1 collider, replaced in Stage 5)
   {
     id: 'noob_shop',
     minX: 27.0,
@@ -1175,6 +1790,7 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
     maxY: 26.5,
     blocksCamera: true,
   },
+  ...WORLD_OVERHANG_COLLIDERS,
 ] as const;
 
 /**
@@ -1457,17 +2073,10 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
 
 /**
  * Base terrain height beneath the zone plateaus:
- * - Flat 0.0 across the active overworld valley
- * - Deep dark void chasm (-14.0) flanking the 30-Bee Bridge & Onett's Platform
- * - Gentle outer perimeter cliffs beyond the playable overworld
+ * - Flat 0.0 across the canonical 1:1 Roblox stud mountain footprint
+ * - Outer perimeter cliffs rising smoothly beyond WORLD_PLAYABLE_BOUNDS
  */
 export function sampleFoothillHeight(x: number, z: number): number {
-  // Deep void chasm surrounding the legacy 30-Bee bridge (replaced in Stage 2)
-  if (z < -96.8 && z > -150 && x >= -44 && x <= 71.8) {
-    return -14.0;
-  }
-
-  // Flat playable basin across the canonical 1:1 Roblox stud mountain footprint
   if (
     x >= WORLD_PLAYABLE_BOUNDS.minX &&
     x <= WORLD_PLAYABLE_BOUNDS.maxX &&
@@ -1520,11 +2129,195 @@ export function sampleRampHeight(ramp: WorldRampDef, x: number, z: number): numb
   return ramp.startY + (ramp.endY - ramp.startY) * t;
 }
 
+export function isInsideOverhang(
+  ov: OverhangVolumeDef,
+  x: number,
+  z: number,
+): boolean {
+  return x >= ov.minX && x <= ov.maxX && z >= ov.minZ && z <= ov.maxZ;
+}
+
 /**
- * Authoritative deterministic ground height query used for rendering, prop placement,
- * player physics/gravity, follow-camera terrain collision, and flower beds.
+ * Evaluates the lower interior floor elevation inside an overhang volume (flat or sloped).
+ */
+export function sampleOverhangFloorY(
+  ov: OverhangVolumeDef,
+  x: number,
+  z: number,
+): number {
+  if (!ov.slope) {
+    return ov.floorY;
+  }
+  const coord = ov.slope.axis === 'x' ? x : z;
+  const span = ov.slope.endCoord - ov.slope.startCoord;
+  if (span === 0) return ov.slope.startY;
+  const t = (coord - ov.slope.startCoord) / span;
+  if (t <= 0) return ov.slope.startY;
+  if (t >= 1) return ov.slope.endY;
+  return ov.slope.startY + (ov.slope.endY - ov.slope.startY) * t;
+}
+
+/**
+ * Evaluates the interior ceiling underside Y inside an overhang volume,
+ * or null in open-top entry trenches (e.g., White Tunnel mouth X in [380..424)).
+ */
+export function sampleOverhangCeilingY(
+  ov: OverhangVolumeDef,
+  x: number,
+  z: number,
+): number | null {
+  if (ov.roofedMinX !== undefined && x < ov.roofedMinX) {
+    return null;
+  }
+  if (ov.ceilingClearance !== undefined) {
+    const dynCeiling = sampleOverhangFloorY(ov, x, z) + ov.ceilingClearance;
+    if (ov.roofDeckMaxX !== undefined && x <= ov.roofDeckMaxX) {
+      return Math.min(ov.ceilingY, dynCeiling);
+    }
+    return dynCeiling;
+  }
+  return ov.ceilingY;
+}
+
+/**
+ * Evaluates the walkable upper roof deck elevation above an overhang volume,
+ * or null if no upper terrace deck exists at (x, z).
+ */
+export function sampleOverhangRoofY(
+  ov: OverhangVolumeDef,
+  x: number,
+  z: number,
+): number | null {
+  if (!isInsideOverhang(ov, x, z)) return null;
+  if (ov.roofY === null) return null;
+  if (ov.roofedMinX !== undefined && x < ov.roofedMinX) return null;
+  if (ov.roofDeckMaxX !== undefined && x > ov.roofDeckMaxX) return null;
+  return ov.roofY;
+}
+
+/**
+ * Elevation-aware multi-floor ground query (Stage 2).
+ * Resolves the authoritative walkable floor elevation at (x, z) for an entity currently at `currentY`
+ * without snapping cave/tunnel/under-overhang entities up to the roof deck above them.
+ *
+ * Solid mountain terraces (`tier.baseY === undefined`) continue to act as sheer impassable walls
+ * unless an overhang volume carves a hollow interior space beneath them.
+ */
+export function sampleFloorHeightAt(
+  x: number,
+  currentY: number,
+  z: number,
+  stepTolerance: number = 2.6,
+): number {
+  // 1. Check true-3D multi-floor overhangs first (caves, shop interior, White Tunnel, Shadow Bear)
+  for (let i = 0; i < WORLD_OVERHANGS.length; i++) {
+    const ov = WORLD_OVERHANGS[i];
+    if (!isInsideOverhang(ov, x, z)) continue;
+
+    const lowerFloor = sampleOverhangFloorY(ov, x, z);
+    const roofY = sampleOverhangRoofY(ov, x, z);
+
+    if (roofY !== null && currentY + stepTolerance >= roofY) {
+      let topFloor = roofY;
+      for (let r = 0; r < WORLD_RAMPS.length; r++) {
+        const rampY = sampleRampHeight(WORLD_RAMPS[r], x, z);
+        if (rampY !== null && rampY >= roofY - 0.5 && rampY <= currentY + stepTolerance) {
+          if (rampY > topFloor) topFloor = rampY;
+        }
+      }
+      return topFloor;
+    }
+
+    return lowerFloor;
+  }
+
+  // 2. Outside overhang footprints: solid mountain columns + optional floating deck slabs + ramps
+  let height = sampleFoothillHeight(x, z);
+
+  for (let i = 0; i < WORLD_TIERS.length; i++) {
+    const tier = WORLD_TIERS[i];
+    if (x < tier.minX || x > tier.maxX || z < tier.minZ || z > tier.maxZ) continue;
+
+    if (tier.baseY === undefined) {
+      // Solid mountain plateau: replaces lower ground cleanly (blocks horizontal cliff clipping)
+      if (tier.elevation > height) {
+        height = tier.elevation;
+      }
+    } else if (currentY + stepTolerance >= tier.elevation) {
+      // Elevated floating slab (e.g., Onett's Lid west bridge): walkable when on/above top surface
+      if (tier.elevation > height) {
+        height = tier.elevation;
+      }
+    }
+  }
+
+  for (let i = 0; i < WORLD_RAMPS.length; i++) {
+    const rampY = sampleRampHeight(WORLD_RAMPS[i], x, z);
+    if (rampY !== null && rampY > height) {
+      height = rampY;
+    }
+  }
+
+  return height;
+}
+
+/**
+ * Queries the lowest overhead ceiling underside strictly above `currentY` at (x, z),
+ * or null when under open sky. Prevents jumping or camera-lifting through cave/tunnel roofs.
+ */
+export function sampleCeilingHeightAt(
+  x: number,
+  currentY: number,
+  z: number,
+): number | null {
+  let lowestCeiling: number | null = null;
+
+  for (let i = 0; i < WORLD_OVERHANGS.length; i++) {
+    const ov = WORLD_OVERHANGS[i];
+    if (!isInsideOverhang(ov, x, z)) continue;
+    const ceilY = sampleOverhangCeilingY(ov, x, z);
+    if (ceilY !== null && currentY < ceilY) {
+      if (lowestCeiling === null || ceilY < lowestCeiling) {
+        lowestCeiling = ceilY;
+      }
+    }
+  }
+
+  for (let i = 0; i < WORLD_TIERS.length; i++) {
+    const tier = WORLD_TIERS[i];
+    if (tier.baseY === undefined) continue;
+    if (x < tier.minX || x > tier.maxX || z < tier.minZ || z > tier.maxZ) continue;
+    if (currentY < tier.baseY) {
+      if (lowestCeiling === null || tier.baseY < lowestCeiling) {
+        lowestCeiling = tier.baseY;
+      }
+    }
+  }
+
+  return lowestCeiling;
+}
+
+/**
+ * Backward-compatible top-surface ground height query (returns the highest walkable surface
+ * at (x, z), e.g., Clover +30 over King Beetle's Lair, Onett's Lid +230 over Shadow Bear).
+ * For physics, cameras, and interior-aware queries, use `sampleFloorHeightAt(x, currentY, z)`.
  */
 export function sampleGroundHeight(x: number, z: number): number {
+  for (let i = 0; i < WORLD_OVERHANGS.length; i++) {
+    const ov = WORLD_OVERHANGS[i];
+    if (!isInsideOverhang(ov, x, z)) continue;
+    const roofY = sampleOverhangRoofY(ov, x, z);
+    if (roofY !== null) {
+      let top = roofY;
+      for (let r = 0; r < WORLD_RAMPS.length; r++) {
+        const rampY = sampleRampHeight(WORLD_RAMPS[r], x, z);
+        if (rampY !== null && rampY > top) top = rampY;
+      }
+      return top;
+    }
+    return sampleOverhangFloorY(ov, x, z);
+  }
+
   let height = sampleFoothillHeight(x, z);
 
   for (let i = 0; i < WORLD_TIERS.length; i++) {
@@ -1562,20 +2355,46 @@ export function isInsideFieldPlot(
   return x >= plot.minX && x <= plot.maxX && z >= plot.minZ && z <= plot.maxZ;
 }
 
-export function getZoneNameAt(x: number, z: number): string {
+export function getZoneNameAt(x: number, z: number, currentY?: number): string {
+  // 0. If elevation is known and inside a multi-floor overhang interior, report the interior chamber
+  if (currentY !== undefined) {
+    for (let i = 0; i < WORLD_OVERHANGS.length; i++) {
+      const ov = WORLD_OVERHANGS[i];
+      if (!isInsideOverhang(ov, x, z)) continue;
+      const ceilY = sampleOverhangCeilingY(ov, x, z);
+      if (ceilY === null || currentY < ceilY) {
+        return ov.name;
+      }
+    }
+  }
+
   // 1. Check all 18 overworld fields first so field HUD banners are immediate and exact
   for (let i = 0; i < ALL_OVERWORLD_FIELDS.length; i++) {
     const plot = ALL_OVERWORLD_FIELDS[i];
     if (isInsideFieldPlot(plot, x, z)) {
-      return plot.name;
+      if (currentY === undefined || Math.abs(currentY - plot.elevation) <= 6.0) {
+        return plot.name;
+      }
     }
   }
 
-  // 2. Check upper zone plateaus (highest elevation wins)
+  // 2. Check overhang roof decks (e.g., Onett's Lid, Star Hall, Clover over King Beetle)
+  for (let i = 0; i < WORLD_OVERHANGS.length; i++) {
+    const ov = WORLD_OVERHANGS[i];
+    const roofY = sampleOverhangRoofY(ov, x, z);
+    if (roofY !== null && (currentY === undefined || currentY >= ov.ceilingY)) {
+      return ov.zone;
+    }
+  }
+
+  // 3. Check upper zone plateaus (highest matching elevation wins)
   let bestTier: MountainTierDef | null = null;
   for (let i = 0; i < WORLD_TIERS.length; i++) {
     const tier = WORLD_TIERS[i];
     if (x >= tier.minX && x <= tier.maxX && z >= tier.minZ && z <= tier.maxZ) {
+      if (currentY !== undefined && tier.baseY !== undefined && currentY < tier.baseY) {
+        continue;
+      }
       if (!bestTier || tier.elevation >= bestTier.elevation) {
         bestTier = tier;
       }
@@ -1585,14 +2404,14 @@ export function getZoneNameAt(x: number, z: number): string {
     return bestTier.name;
   }
 
-  // 3. Starter Zone named sub-areas (Six-Hive Row anchored at origin Z = 0, slabs at Z = +14)
+  // 4. Starter Zone named sub-areas (Six-Hive Row anchored at origin Z = 0, slabs at Z = +9.5)
   if (x >= -114 && x <= 114 && z >= -10 && z <= 22) {
     return 'Six-Hive Row';
   }
-  if (x >= 23 && x <= 46 && z >= -5 && z <= 7) {
+  if (x >= 156 && x <= 212 && z >= -62 && z <= -14) {
     return 'Noob Shop Plaza';
   }
-  if (x >= 57 && x <= 86 && z >= -41 && z <= -21) {
+  if (x >= 355 && x <= 425 && z >= -265 && z <= -200) {
     return 'Blue HQ';
   }
   if (

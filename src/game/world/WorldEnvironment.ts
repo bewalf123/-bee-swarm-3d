@@ -16,11 +16,12 @@ import {
   HIVE_PAD_Z,
   HIVE_ROW_Z,
   HIVE_SLAB_X_COORDS,
+  WORLD_OVERHANGS,
   WORLD_RAMPS,
   WORLD_TERRAIN_SIZE,
   WORLD_TIERS,
+  sampleFloorHeightAt,
   sampleFoothillHeight,
-  sampleGroundHeight,
 } from './worldTerrain';
 import {
   AnimatedBeeEntry,
@@ -151,8 +152,9 @@ export class WorldEnvironment {
     this.bag.textures.push(grassTex);
     this.buildMeadowAndPerimeter(grassTex);
 
-    // 4. Calibrated asymmetric zone plateaus & multi-axis walkable ramps
+    // 4. Canonical Stage 2 asymmetric zone plateaus, multi-axis ramps & 4 true-3D overhangs
     this.buildMountainTiers(grassTex, castShadow);
+    this.buildOverhangVolumes(castShadow);
     this.buildWalkableRamps(castShadow);
 
     // 5. Dark-grey rectangular stepping stones across the Starter Meadow
@@ -255,7 +257,33 @@ export class WorldEnvironment {
     grassTex: THREE.CanvasTexture,
     castShadow: boolean,
   ): void {
-    const capThickness = 0.42;
+    const capThickness = 0.8;
+
+    interface Rect2D {
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+    }
+
+    const subtractRect2D = (rects: Rect2D[], cut: Rect2D): Rect2D[] => {
+      const out: Rect2D[] = [];
+      for (const r of rects) {
+        const ix0 = Math.max(r.minX, cut.minX);
+        const ix1 = Math.min(r.maxX, cut.maxX);
+        const iz0 = Math.max(r.minZ, cut.minZ);
+        const iz1 = Math.min(r.maxZ, cut.maxZ);
+        if (ix0 >= ix1 || iz0 >= iz1) {
+          out.push(r);
+          continue;
+        }
+        if (r.minX < ix0) out.push({ minX: r.minX, maxX: ix0, minZ: r.minZ, maxZ: r.maxZ });
+        if (ix1 < r.maxX) out.push({ minX: ix1, maxX: r.maxX, minZ: r.minZ, maxZ: r.maxZ });
+        if (r.minZ < iz0) out.push({ minX: ix0, maxX: ix1, minZ: r.minZ, maxZ: iz0 });
+        if (iz1 < r.maxZ) out.push({ minX: ix0, maxX: ix1, minZ: iz1, maxZ: r.maxZ });
+      }
+      return out;
+    };
 
     for (const tier of WORLD_TIERS) {
       const width = tier.maxX - tier.minX;
@@ -263,56 +291,12 @@ export class WorldEnvironment {
       const centerX = (tier.minX + tier.maxX) * 0.5;
       const centerZ = (tier.minZ + tier.maxZ) * 0.5;
 
-      // 30-Bee narrow stone bridge spans across the void chasm without a solid column underneath!
-      if (tier.id === 'tier_30_bridge') {
-        const bridgeGeo = new THREE.BoxGeometry(width, 1.1, depth);
-        const bridgeMat = new THREE.MeshStandardMaterial({
-          color: tier.grassColor,
-          roughness: 0.72,
-        });
-        const railGeo = new THREE.BoxGeometry(0.45, 0.75, depth);
-        const railMat = new THREE.MeshStandardMaterial({
-          color: tier.cliffColor,
-          roughness: 0.78,
-        });
-        this.bag.geometries.push(bridgeGeo, railGeo);
-        this.bag.materials.push(bridgeMat, railMat);
-
-        const bridge = new THREE.Mesh(bridgeGeo, bridgeMat);
-        bridge.position.set(centerX, tier.elevation - 0.55, centerZ);
-        bridge.receiveShadow = true;
-        this.root.add(bridge);
-
-        for (const side of [-1, 1]) {
-          const rail = new THREE.Mesh(railGeo, railMat);
-          rail.position.set(
-            centerX + side * (width * 0.5 - 0.25),
-            tier.elevation + 0.36,
-            centerZ,
-          );
-          this.root.add(rail);
-        }
-        continue;
-      }
-
-      const bodyHeight = Math.max(0.55, tier.elevation - capThickness);
-      const cliffGeo = new THREE.BoxGeometry(width, bodyHeight, depth);
       const cliffMat = new THREE.MeshStandardMaterial({
         color: tier.cliffColor,
         roughness: 0.92,
         metalness: 0.0,
         flatShading: true,
       });
-      this.bag.geometries.push(cliffGeo);
-      this.bag.materials.push(cliffMat);
-
-      const cliff = new THREE.Mesh(cliffGeo, cliffMat);
-      cliff.position.set(centerX, bodyHeight * 0.5, centerZ);
-      cliff.castShadow = castShadow;
-      cliff.receiveShadow = true;
-      this.root.add(cliff);
-
-      const capGeo = new THREE.BoxGeometry(width + 0.16, capThickness, depth + 0.16);
       const capMat = tier.solidCap
         ? new THREE.MeshStandardMaterial({
             color: tier.grassColor,
@@ -325,17 +309,88 @@ export class WorldEnvironment {
             roughness: 0.88,
             metalness: 0.0,
           });
-      this.bag.geometries.push(capGeo);
-      this.bag.materials.push(capMat);
+      this.bag.materials.push(cliffMat, capMat);
 
-      const cap = new THREE.Mesh(capGeo, capMat);
-      cap.position.set(centerX, tier.elevation - capThickness * 0.5, centerZ);
-      cap.castShadow = castShadow;
-      cap.receiveShadow = true;
-      this.root.add(cap);
+      // Elevated floating deck slab (e.g., Onett's Lid west bridge) — no solid column down to Y=0
+      if (tier.baseY !== undefined) {
+        const slabH = Math.max(0.8, tier.elevation - tier.baseY);
+        const slabGeo = new THREE.BoxGeometry(width, slabH, depth);
+        this.bag.geometries.push(slabGeo);
+        const slab = new THREE.Mesh(slabGeo, capMat);
+        slab.position.set(centerX, tier.baseY + slabH * 0.5, centerZ);
+        slab.castShadow = castShadow;
+        slab.receiveShadow = true;
+        this.root.add(slab);
+        continue;
+      }
+
+      // Carve out any overlapping multi-floor overhang cavities (King Beetle's Lair, White Tunnel)
+      // from the solid cliff base so cave/tunnel interiors and mouths stay visually open.
+      let solidBaseRects: Rect2D[] = [
+        { minX: tier.minX, maxX: tier.maxX, minZ: tier.minZ, maxZ: tier.maxZ },
+      ];
+      let capRects: Rect2D[] = [
+        { minX: tier.minX, maxX: tier.maxX, minZ: tier.minZ, maxZ: tier.maxZ },
+      ];
+
+      for (const ov of WORLD_OVERHANGS) {
+        if (
+          ov.minX < tier.maxX &&
+          ov.maxX > tier.minX &&
+          ov.minZ < tier.maxZ &&
+          ov.maxZ > tier.minZ &&
+          ov.ceilingY < tier.elevation
+        ) {
+          solidBaseRects = subtractRect2D(solidBaseRects, ov);
+          if (ov.roofedMinX !== undefined && ov.roofedMinX > ov.minX) {
+            // Also open the top cap over White Tunnel's open entry trench [minX..roofedMinX]
+            capRects = subtractRect2D(capRects, {
+              minX: ov.minX,
+              maxX: ov.roofedMinX,
+              minZ: ov.minZ,
+              maxZ: ov.maxZ,
+            });
+          }
+        }
+      }
+
+      const bodyHeight = Math.max(0.6, tier.elevation - capThickness);
+      for (const rect of solidBaseRects) {
+        const rw = rect.maxX - rect.minX;
+        const rd = rect.maxZ - rect.minZ;
+        if (rw < 0.25 || rd < 0.25) continue;
+        const cliffGeo = new THREE.BoxGeometry(rw, bodyHeight, rd);
+        this.bag.geometries.push(cliffGeo);
+        const cliff = new THREE.Mesh(cliffGeo, cliffMat);
+        cliff.position.set(
+          (rect.minX + rect.maxX) * 0.5,
+          bodyHeight * 0.5,
+          (rect.minZ + rect.maxZ) * 0.5,
+        );
+        cliff.castShadow = castShadow;
+        cliff.receiveShadow = true;
+        this.root.add(cliff);
+      }
+
+      for (const rect of capRects) {
+        const rw = rect.maxX - rect.minX;
+        const rd = rect.maxZ - rect.minZ;
+        if (rw < 0.25 || rd < 0.25) continue;
+        const capGeo = new THREE.BoxGeometry(rw + 0.16, capThickness, rd + 0.16);
+        this.bag.geometries.push(capGeo);
+        const cap = new THREE.Mesh(capGeo, capMat);
+        cap.position.set(
+          (rect.minX + rect.maxX) * 0.5,
+          tier.elevation - capThickness * 0.5,
+          (rect.minZ + rect.maxZ) * 0.5,
+        );
+        cap.castShadow = castShadow;
+        cap.receiveShadow = true;
+        this.root.add(cap);
+      }
 
       if (tier.trimColor) {
-        const trimGeo = new THREE.BoxGeometry(width + 0.3, 0.78, 1.35);
+        const trimGeo = new THREE.BoxGeometry(width + 0.4, 1.4, 2.2);
         const trimMat = new THREE.MeshStandardMaterial({
           color: tier.trimColor,
           roughness: 0.72,
@@ -344,44 +399,159 @@ export class WorldEnvironment {
         this.bag.geometries.push(trimGeo);
         this.bag.materials.push(trimMat);
         const trim = new THREE.Mesh(trimGeo, trimMat);
-        trim.position.set(centerX, tier.elevation - 0.36, tier.maxZ - 0.5);
+        trim.position.set(centerX, tier.elevation - 0.7, tier.maxZ - 0.8);
         trim.castShadow = castShadow;
         trim.receiveShadow = true;
         this.root.add(trim);
       }
     }
+  }
 
-    // Seamless warm-tan central cliff wall beneath the 15->25 Leg 2 ramp (so zero dark gap shows beneath the slope)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xaba07e, roughness: 0.92 });
-    const wallDarkMat = new THREE.MeshStandardMaterial({ color: 0x998f70, roughness: 0.94 });
-    const rimBlueMat = new THREE.MeshStandardMaterial({ color: 0x7ab4df, roughness: 0.85 });
-    this.bag.materials.push(wallMat, wallDarkMat, rimBlueMat);
+  /**
+   * Builds all 4 canonical true-3D multi-floor overhang volumes (Stage 2):
+   * King Beetle's Lair (-1 under Clover +30), Star Hall (+24 atop Noob Shop +0.6),
+   * White Tunnel (+64 descending East to +1.7), and Shadow Bear (+200 under Onett's Lid +230).
+   */
+  private buildOverhangVolumes(castShadow: boolean): void {
+    const wallT = 2.0;
 
-    const centralSkirtGeo = new THREE.BoxGeometry(24.0, 9.6, 5.1);
-    this.bag.geometries.push(centralSkirtGeo);
-    const centralSkirt = new THREE.Mesh(centralSkirtGeo, wallMat);
-    centralSkirt.position.set(19.0, 9.2, -61.6);
-    centralSkirt.receiveShadow = true;
-    this.root.add(centralSkirt);
+    for (const ov of WORLD_OVERHANGS) {
+      const width = ov.maxX - ov.minX;
+      const depth = ov.maxZ - ov.minZ;
+      const cx = (ov.minX + ov.maxX) * 0.5;
+      const cz = (ov.minZ + ov.maxZ) * 0.5;
 
-    // Subtle low stepped outer boundary walls framing the East/West perimeter (matching BSS top-down border)
-    const cliffBlocks: [number, number, number, number, number, number, boolean][] = [
-      [-70, 8.5, -52, 8, 17, 78, false],
-      [111, 9.0, -76, 8, 18, 34, false],
-      [89, 5.5, -31, 8, 11, 28, false],
-      // Iconic pale sky-blue outer boundary wall segments on West & South-West rim
-      [-78, 4.5, -18, 4.5, 9, 128, true],
-      [-5.0, 3.0, 38.0, 24.0, 6.0, 38.0, true],
-    ];
-    for (let i = 0; i < cliffBlocks.length; i++) {
-      const [bx, by, bz, bw, bh, bd, isBlueRim] = cliffBlocks[i];
-      const bGeo = new THREE.BoxGeometry(bw, bh, bd);
-      this.bag.geometries.push(bGeo);
-      const mat = isBlueRim ? rimBlueMat : i % 2 === 0 ? wallMat : wallDarkMat;
-      const mesh = new THREE.Mesh(bGeo, mat);
-      mesh.position.set(bx, by, bz);
-      mesh.receiveShadow = true;
-      this.root.add(mesh);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: ov.floorColor,
+        roughness: 0.86,
+        metalness: 0.02,
+      });
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: ov.wallColor,
+        roughness: 0.88,
+        metalness: 0.02,
+      });
+      const ceilMat = new THREE.MeshStandardMaterial({
+        color: ov.ceilingColor,
+        roughness: 0.78,
+        metalness: 0.04,
+      });
+      this.bag.materials.push(floorMat, wallMat, ceilMat);
+
+      // 1. Interior floor (sloped corridor + flat arena for White Tunnel, flat floor otherwise)
+      if (ov.slope && ov.slope.axis === 'x') {
+        const dx = ov.slope.endCoord - ov.slope.startCoord;
+        const dy = ov.slope.endY - ov.slope.startY;
+        const slopeLen = Math.hypot(dx, dy);
+        const slopeFloorGeo = new THREE.BoxGeometry(slopeLen + 1.0, 1.2, depth);
+        this.bag.geometries.push(slopeFloorGeo);
+        const slopeFloor = new THREE.Mesh(slopeFloorGeo, floorMat);
+        slopeFloor.position.set(
+          (ov.slope.startCoord + ov.slope.endCoord) * 0.5,
+          (ov.slope.startY + ov.slope.endY) * 0.5 - 0.6,
+          cz,
+        );
+        slopeFloor.rotation.z = Math.atan2(dy, dx);
+        slopeFloor.receiveShadow = true;
+        this.root.add(slopeFloor);
+
+        // Flat tail chamber (Tunnel Bear arena X[590..626])
+        if (ov.maxX > ov.slope.endCoord) {
+          const tailW = ov.maxX - ov.slope.endCoord;
+          const tailGeo = new THREE.BoxGeometry(tailW, 1.2, depth);
+          this.bag.geometries.push(tailGeo);
+          const tailFloor = new THREE.Mesh(tailGeo, floorMat);
+          tailFloor.position.set(
+            (ov.slope.endCoord + ov.maxX) * 0.5,
+            ov.floorY - 0.6,
+            cz,
+          );
+          tailFloor.receiveShadow = true;
+          this.root.add(tailFloor);
+        }
+
+        // Sloped tunnel ceiling East of roofDeckMaxX so tunnel stays visually enclosed
+        const tunnelCeilStart = ov.roofDeckMaxX ?? ov.roofedMinX ?? ov.slope.startCoord;
+        if (ov.ceilingClearance !== undefined && tunnelCeilStart < ov.maxX) {
+          const span = ov.slope.endCoord - ov.slope.startCoord;
+          const t0 = Math.min(1, Math.max(0, (tunnelCeilStart - ov.slope.startCoord) / span));
+          const y0 = ov.slope.startY + dy * t0 + ov.ceilingClearance;
+          const y1 = ov.slope.endY + ov.ceilingClearance;
+          const cdx = ov.slope.endCoord - tunnelCeilStart;
+          const cdy = y1 - y0;
+          const cLen = Math.hypot(cdx, cdy);
+          const cGeo = new THREE.BoxGeometry(cLen + 1.0, 2.0, depth + wallT * 2);
+          this.bag.geometries.push(cGeo);
+          const cMesh = new THREE.Mesh(cGeo, ceilMat);
+          cMesh.position.set((tunnelCeilStart + ov.slope.endCoord) * 0.5, (y0 + y1) * 0.5 + 1.0, cz);
+          cMesh.rotation.z = Math.atan2(cdy, cdx);
+          cMesh.receiveShadow = true;
+          this.root.add(cMesh);
+
+          if (ov.maxX > ov.slope.endCoord) {
+            const tailCW = ov.maxX - ov.slope.endCoord;
+            const tailCGeo = new THREE.BoxGeometry(tailCW, 2.0, depth + wallT * 2);
+            this.bag.geometries.push(tailCGeo);
+            const tailCeil = new THREE.Mesh(tailCGeo, ceilMat);
+            tailCeil.position.set(
+              (ov.slope.endCoord + ov.maxX) * 0.5,
+              ov.floorY + ov.ceilingClearance + 1.0,
+              cz,
+            );
+            tailCeil.receiveShadow = true;
+            this.root.add(tailCeil);
+          }
+        }
+      } else {
+        const floorGeo = new THREE.BoxGeometry(width, 1.2, depth);
+        this.bag.geometries.push(floorGeo);
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.position.set(cx, ov.floorY - 0.6, cz);
+        floor.receiveShadow = true;
+        this.root.add(floor);
+      }
+
+      // 2. Perimeter walls on all closed sides (openSides stay unobstructed!)
+      const minY = ov.slope ? Math.min(ov.slope.startY, ov.slope.endY) : ov.floorY;
+      const wallTopY = ov.roofY !== null ? ov.roofY : ov.ceilingY;
+      const wallH = Math.max(2.0, wallTopY - minY);
+      const wallMidY = minY + wallH * 0.5;
+
+      const addWall = (wx: number, wz: number, bw: number, bd: number) => {
+        const wGeo = new THREE.BoxGeometry(bw, wallH, bd);
+        this.bag.geometries.push(wGeo);
+        const mesh = new THREE.Mesh(wGeo, wallMat);
+        mesh.position.set(wx, wallMidY, wz);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        this.root.add(mesh);
+      };
+
+      if (!ov.openSides.includes('north')) addWall(cx, ov.minZ - wallT * 0.5, width, wallT);
+      if (!ov.openSides.includes('south')) addWall(cx, ov.maxZ + wallT * 0.5, width, wallT);
+      if (!ov.openSides.includes('west')) addWall(ov.minX - wallT * 0.5, cz, wallT, depth);
+      if (!ov.openSides.includes('east')) addWall(ov.maxX + wallT * 0.5, cz, wallT, depth);
+
+      // 3. Overhead roof / ceiling deck slab [ceilingY..roofY]
+      if (ov.roofY !== null) {
+        const slabMinX = ov.roofedMinX ?? ov.minX;
+        const slabMaxX = ov.roofDeckMaxX ?? ov.maxX;
+        const slabW = slabMaxX - slabMinX;
+        const slabH = Math.max(1.0, ov.roofY - ov.ceilingY);
+        if (slabW > 0.25) {
+          const roofGeo = new THREE.BoxGeometry(slabW, slabH, depth);
+          this.bag.geometries.push(roofGeo);
+          const roofMesh = new THREE.Mesh(roofGeo, ceilMat);
+          roofMesh.position.set(
+            (slabMinX + slabMaxX) * 0.5,
+            ov.ceilingY + slabH * 0.5,
+            cz,
+          );
+          roofMesh.castShadow = castShadow;
+          roofMesh.receiveShadow = true;
+          this.root.add(roofMesh);
+        }
+      }
     }
   }
 
@@ -1737,7 +1907,7 @@ export class WorldEnvironment {
     const targetZ =
       playerZ + rightZ * 4.2 + fwdZ * 1.1 + Math.sin(orbitAngle) * 0.9;
     const targetY =
-      Math.max(playerY, sampleGroundHeight(targetX, targetZ)) +
+      Math.max(playerY, sampleFloorHeightAt(targetX, playerY, targetZ)) +
       5.2 +
       Math.sin(elapsed * 4.0) * 0.5;
 
