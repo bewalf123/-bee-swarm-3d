@@ -20,7 +20,7 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 - **Next:** Report blockers if the archives are not accessible. Do not fabricate an import or invent file contents.
 
 ## T-002 — Implement safe orchestration dry-run foundation
-- **Status:** READY
+- **Status:** IN_REVIEW
 - **Owner authorization:** APPROVED to implement the orchestration foundation; model API calls and autonomous game-code writes are NOT yet authorized by this task.
 - **Goal:** Build a small, testable coordinator package in `orchestration/` that validates task/message envelopes, task state transitions, leases, and run limits in dry-run mode.
 - **Acceptance criteria:**
@@ -36,4 +36,5 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 - **Out of scope:** Calling OpenAI/Gemini APIs, modifying game source/assets, production deployment, automatic merge, release, or granting broad credentials.
 - **Evidence:** PR, test output, dry-run output, changed-file list, security notes.
 - **Branch:** `agent/T-002-orchestration-dry-run`; never push to `main`.
-- **Next:** Submit PR for independent review before any API integration.
+- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/2 (stacked on PR #1 `agent/orchestration-foundation`)
+- **Next:** Awaiting independent review in `CHATGPT_REVIEW.md` and owner approval before any merge or API integration.
