@@ -45,21 +45,18 @@ For the full forensic audit of what was recovered vs. what could not be recovere
 
 ---
 
-## T-003 through T-009 — Unrecovered Task Specifications (NOT INVENTED)
+## T-003 — Stage 2: Flower Fields and Environment (Tasks 2.1–2.3)
+- **Status:** READY — owner authorized execution on 2026-12-24.
+- **Goal:** Reconcile the 23-field catalog and gate metadata, implement the individual flower tile system, and populate the five Starter Meadow fields with interactive flowers.
+- **Full specification:** [`docs/T-003_STAGE_2_SPEC.md`](docs/T-003_STAGE_2_SPEC.md).
+- **Scope:** Original roadmap tasks 2.1–2.3 only. Preserve existing source, map coordinates, engine and functioning systems.
+- **Out of scope:** Original task 2.4 and all later gameplay systems.
+- **Implementation branch:** `agent/T-003-stage-2-fields-implementation` (create from latest main after task-specification PR is merged).
+- **Status of implementation:** Not started; this PR establishes the approved task definition only.
 
-> **Status:** `BLOCKED` (Specifications unrecovered — awaiting owner input)
->
-> Forensic inspection of the entire repository, full Git history across all branches, PRs #1–#4 and comments, GitHub issues, all four uploaded ZIP archives (`BSS_01`–`BSS_04`), and local workspace files confirmed that **no original specifications for `T-003`, `T-004`, `T-005`, `T-006`, `T-007`, `T-008`, or `T-009` exist in any accessible source** (only unstarted/placeholder ID references exist; see `ROADMAP_RECOVERY_REPORT.md` Section 3).
->
-> Per owner directive, **no `T-003`–`T-009` definitions have been fabricated or guessed.**
->
-> - **T-003:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-004:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-005:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-006:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-007:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-008:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
-> - **T-009:** `UNRECOVERED` — Original title, goal, acceptance criteria, dependencies, and scope not found in repository/archives/workspace.
+## T-004 through T-009 — Unrecovered Task Specifications
+- **Status:** BLOCKED — original specifications not found; do not invent or start them.
+- T-004, T-005, T-006, T-007, T-008 and T-009 remain `UNRECOVERED` pending owner-provided source material or separately approved mapping.
 
 ---
 
