@@ -4,6 +4,7 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 
 ## T-001 — Import and audit the existing Honeycomb Valley project
 - **Status:** READY
+- **Owner authorization:** APPROVED to begin on 2026-12-24. Antigravity may start this task autonomously.
 - **Goal:** Locate and import the user's existing Google AI Studio export and all four prepared asset/reference packages into this repository without losing or rewriting any existing work.
 - **Acceptance criteria:**
   - Confirm the actual project source and all four archives are available.
