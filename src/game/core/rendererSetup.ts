@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+/**
+ * Three.js 0.188+ removed PCFSoftShadowMap (deprecated since r186) in favor of
+ * PCFShadowMap, which provides the equivalent PCF shadow filtering without warnings.
+ */
+export const DEFAULT_SHADOW_MAP_TYPE: THREE.ShadowMapType = THREE.PCFShadowMap;
+
 export interface RendererContext {
   renderer: THREE.WebGLRenderer;
   isSoftwareGl: boolean;
@@ -44,7 +50,7 @@ export function createGameRenderer(
     isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
   );
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = DEFAULT_SHADOW_MAP_TYPE;
 
   const width = Math.max(1, container.clientWidth || window.innerWidth);
   const height = Math.max(1, container.clientHeight || window.innerHeight);
