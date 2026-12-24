@@ -380,6 +380,20 @@ export class GameEngine {
     if (this.gameState !== 'playing') return;
     this.playerCharacter.triggerScooperSwing();
     this.audio.playUiClick(1.22);
+    // Stage 2 (Tasks 2.2/2.3) narrow field interaction: deplete/sink live Starter Meadow
+    // flower tiles in front of the player without touching Stage 3 pollen/honey economy state.
+    const harvestX =
+      this.playerState.x + Math.sin(this.playerState.facingYaw) * 1.35;
+    const harvestZ =
+      this.playerState.z + Math.cos(this.playerState.facingYaw) * 1.35;
+    this.worldEnvironment.harvestFlowersAt(
+      harvestX,
+      harvestZ,
+      2.2,
+      45,
+      this.playerState.y,
+    );
+    this.syncBodyState();
   }
 
   private buildPrompt(
@@ -697,11 +711,21 @@ export class GameEngine {
   private syncBodyState(): void {
     if (typeof document !== 'undefined') {
       const claimedHiveIndex = this.saveManager.getState().hive.claimedHiveIndex;
+      const flowerStats = this.worldEnvironment.getFlowerSystemStats();
+      const flowerMetrics = this.worldEnvironment.getFlowerRendererMetrics();
       document.body.dataset.state = this.gameState;
       document.body.dataset.zone = this.currentZoneName;
       document.body.dataset.hive =
         claimedHiveIndex === null ? 'unclaimed' : String(claimedHiveIndex + 1);
       document.body.dataset.player = `${this.playerState.x.toFixed(2)},${this.playerState.y.toFixed(2)},${this.playerState.z.toFixed(2)}`;
+      document.body.dataset.flowerInstances = String(flowerMetrics.totalInstances);
+      document.body.dataset.flowerDrawCalls = String(flowerMetrics.activeDrawCalls);
+      document.body.dataset.depletedFlowers = String(
+        flowerStats.totalDepletedOrRegenerating,
+      );
+      document.body.dataset.fullyDepletedFlowers = String(
+        flowerStats.totalFullyDepleted,
+      );
     }
   }
 

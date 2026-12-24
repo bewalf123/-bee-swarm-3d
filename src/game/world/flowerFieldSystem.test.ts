@@ -208,3 +208,45 @@ test('area harvest targets only tiles within radius and respects field elevation
   system.step(60.0);
   assert.equal(system.getTotalStats().totalDepletedOrRegenerating, 0);
 });
+
+test('all 5 Starter Meadow fields support isolated interactive depletion and full timed regrowth', () => {
+  const system = new FlowerFieldSystem({ regrowthDelaySeconds: 1.0 });
+
+  for (const cat of STARTER_MEADOW_FIELD_CATALOG) {
+    const cx = (cat.geometry.minX + cat.geometry.maxX) * 0.5;
+    const cz = (cat.geometry.minZ + cat.geometry.maxZ) * 0.5;
+
+    const hit = system.harvestArea(cx, cz, 2.2, 45, cat.geometry.elevationWu);
+    assert.equal(hit.fieldId, cat.id, `Expected harvest hit on '${cat.id}'`);
+    assert.ok(hit.tilesAffected >= 10, `Expected >= 10 tiles affected in '${cat.id}', got ${hit.tilesAffected}`);
+    assert.ok(hit.totalPollen > 0, `Expected positive pollen harvested in '${cat.id}'`);
+
+    const statsAfterHit = system.getFieldStats(cat.id);
+    assert.ok(statsAfterHit);
+    assert.equal(
+      statsAfterHit.depletedCount + statsAfterHit.regeneratingCount,
+      hit.tilesAffected,
+    );
+    assert.ok(statsAfterHit.depletedCount > 0, `Expected depleted tiles in '${cat.id}'`);
+
+    // Other 4 Starter fields remain untouched
+    for (const other of STARTER_MEADOW_FIELD_CATALOG) {
+      if (other.id === cat.id) continue;
+      const otherStats = system.getFieldStats(other.id);
+      assert.ok(otherStats);
+      assert.equal(
+        otherStats.depletedCount + otherStats.regeneratingCount,
+        0,
+        `Harvesting '${cat.id}' leaked into '${other.id}'`,
+      );
+    }
+
+    // Regrow completely before testing next Starter field
+    system.step(60.0);
+    const statsAfterRegrow = system.getFieldStats(cat.id);
+    assert.ok(statsAfterRegrow);
+    assert.equal(statsAfterRegrow.regeneratingCount, 0);
+    assert.equal(statsAfterRegrow.depletedCount, 0);
+    assert.equal(statsAfterRegrow.averageFillRatio, 1);
+  }
+});
