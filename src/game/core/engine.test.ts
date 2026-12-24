@@ -1,11 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   clampDeltaTime,
   clampNumber,
   computeCameraOrbitPosition,
   dampValue,
 } from './loopMath';
+import { DEFAULT_SHADOW_MAP_TYPE } from './rendererSetup';
 import {
   CURRENT_SAVE_VERSION,
   createDefaultSave,
@@ -46,6 +50,27 @@ test('clampNumber bounds out-of-range values', () => {
   assert.equal(clampNumber(5, 0, 10), 5);
   assert.equal(clampNumber(-2, 0, 10), 0);
   assert.equal(clampNumber(99, 0, 10), 10);
+});
+
+test('rendererSetup uses supported THREE.PCFShadowMap instead of removed PCFSoftShadowMap', () => {
+  assert.equal(DEFAULT_SHADOW_MAP_TYPE, THREE.PCFShadowMap);
+  assert.notEqual(DEFAULT_SHADOW_MAP_TYPE, THREE.PCFSoftShadowMap);
+});
+
+test('public/favicon.ico is a valid ICO asset linked by index.html', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '../../..');
+  const icoPath = path.join(repoRoot, 'public/favicon.ico');
+  const htmlPath = path.join(repoRoot, 'index.html');
+
+  assert.equal(fs.existsSync(icoPath), true, 'public/favicon.ico must exist');
+  const bytes = fs.readFileSync(icoPath);
+  assert.ok(bytes.length >= 22, 'ICO file must contain header and directory entry');
+  assert.equal(bytes.readUInt16LE(0), 0, 'ICO reserved field must be 0');
+  assert.equal(bytes.readUInt16LE(2), 1, 'ICO image type must be 1 (icon)');
+  assert.ok(bytes.readUInt16LE(4) >= 1, 'ICO must include at least one icon image');
+
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  assert.match(html, /<link[^>]+rel="icon"[^>]+href="\/favicon\.ico"/);
 });
 
 test('default save initializes documented 25 hive slots and starter equipment', () => {
