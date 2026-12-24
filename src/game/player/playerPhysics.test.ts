@@ -220,6 +220,9 @@ test("multi-floor: player stands at Shadow Bear (+200) directly beneath Onett's 
         respawnPressed: false,
       },
       1 / 60,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+      30,
     );
     assert.ok(
       state.y + PLAYER_PHYSICS_CONFIG.height <= 224.01,
@@ -240,6 +243,9 @@ test("multi-floor: player stands at Shadow Bear (+200) directly beneath Onett's 
         respawnPressed: false,
       },
       1 / 60,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+      30,
     );
   }
   assert.equal(state.y, 200);
@@ -370,45 +376,124 @@ test('respawn resets player to 1:1 stud spawn (0, 0, -20) and clears velocity', 
   assert.equal(state.z, -18);
 });
 
-test('locked progression gates block passage and the required bee count opens them', () => {
+test('locked progression gates block passage, open center barrier at threshold, and keep stone pillars solid', () => {
   for (const gate of PROGRESSION_GATE_CATALOG) {
-    const startZ = gate.z + 3.0;
-    const makeState = () => {
-      const s = createInitialPlayerState(gate.x, startZ);
+    const isX = gate.passAxis === 'x';
+    const startX = isX ? gate.x - 4.0 : gate.x;
+    const startZ = isX ? gate.z : gate.z + 4.0;
+    const makeState = (x = startX, z = startZ) => {
+      const s = createInitialPlayerState(x, z, gate.y);
       s.y = gate.y;
       return s;
     };
     const input = {
-      forward: 1,
-      right: 0,
+      forward: isX ? 0 : 1,
+      right: isX ? 1 : 0,
       cameraYaw: 0,
       jumpPressed: false,
       jumpHeld: false,
       respawnPressed: false,
     };
 
+    // 1. Below required bees: center barrier blocks passage
     const locked = makeState();
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 45; i++) {
       locked.y = gate.y;
       locked.vy = 0;
       locked.grounded = true;
       stepPlayerPhysics(locked, input, 1 / 60, 0, -20, gate.requiredBees - 1);
     }
-    assert.ok(
-      locked.z >= gate.z + 0.42 + PLAYER_PHYSICS_CONFIG.radius - 0.18,
-      `${gate.id} should block a player below ${gate.requiredBees} bees (z=${locked.z})`,
-    );
+    if (isX) {
+      assert.ok(
+        locked.x <= gate.x - 1.1 - PLAYER_PHYSICS_CONFIG.radius + 0.2,
+        `${gate.id} should block a player below ${gate.requiredBees} bees (x=${locked.x})`,
+      );
+    } else {
+      assert.ok(
+        locked.z >= gate.z + 1.1 + PLAYER_PHYSICS_CONFIG.radius - 0.2,
+        `${gate.id} should block a player below ${gate.requiredBees} bees (z=${locked.z})`,
+      );
+    }
 
+    // 2. At required bees: center barrier opens and allows clean passage
     const unlocked = makeState();
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 45; i++) {
       unlocked.y = gate.y;
       unlocked.vy = 0;
       unlocked.grounded = true;
       stepPlayerPhysics(unlocked, input, 1 / 60, 0, -20, gate.requiredBees);
     }
-    assert.ok(
-      unlocked.z < gate.z - 1.0,
-      `${gate.id} should allow passage at ${gate.requiredBees} bees (z=${unlocked.z})`,
-    );
+    if (isX) {
+      assert.ok(
+        unlocked.x > gate.x + 2.0,
+        `${gate.id} should allow center passage at ${gate.requiredBees} bees (x=${unlocked.x})`,
+      );
+    } else {
+      assert.ok(
+        unlocked.z < gate.z - 2.0,
+        `${gate.id} should allow center passage at ${gate.requiredBees} bees (z=${unlocked.z})`,
+      );
+    }
+
+    // 3. Even when unlocked (35 bees), flanking stone pillars stay SOLID
+    const scale = gate.id === 'gate_30_bee' ? 1.35 : 1.0;
+    const pillarOffset = 8.5 * scale;
+    const pillarProbeX = isX ? gate.x - 5.0 : gate.x - pillarOffset;
+    const pillarProbeZ = isX ? gate.z - pillarOffset : gate.z + 5.0;
+    const pillarState = makeState(pillarProbeX, pillarProbeZ);
+    for (let i = 0; i < 45; i++) {
+      pillarState.y = gate.y;
+      pillarState.vy = 0;
+      pillarState.grounded = true;
+      stepPlayerPhysics(pillarState, input, 1 / 60, 0, -20, 35);
+    }
+    if (isX) {
+      assert.ok(
+        pillarState.x <= gate.x - 2.0 * scale - PLAYER_PHYSICS_CONFIG.radius + 0.25,
+        `${gate.id} stone pillar should stay solid even at 35 bees (x=${pillarState.x})`,
+      );
+    } else {
+      assert.ok(
+        pillarState.z >= gate.z + 2.0 * scale + PLAYER_PHYSICS_CONFIG.radius - 0.25,
+        `${gate.id} stone pillar should stay solid even at 35 bees (z=${pillarState.z})`,
+      );
+    }
   }
+});
+
+test('anti-bypass bounceback immediately returns player to Starter spawn when inside a locked zone', () => {
+  const idle = {
+    forward: 0,
+    right: 0,
+    cameraYaw: 0,
+    jumpPressed: false,
+    jumpHeld: false,
+    respawnPressed: false,
+  };
+
+  // Bypass attempt into 5-Bee Spider Field with only 4 bees -> immediate bounce to spawn
+  const spiderIntruder = createInitialPlayerState(40.8, -337.3, 16);
+  const ev5 = stepPlayerPhysics(spiderIntruder, idle, 1 / 60, 0, -20, 4);
+  assert.equal(ev5.justRespawned, true);
+  assert.equal(ev5.bouncedFromZone, '5-Bee Zone');
+  assert.equal(ev5.bouncedRequiredBees, 5);
+  assert.equal(spiderIntruder.x, 0);
+  assert.equal(spiderIntruder.z, -20);
+
+  // Bypass attempt into 35-Bee Coconut Field with 34 bees -> immediate bounce to spawn
+  const coconutIntruder = createInitialPlayerState(-157, 127, 68);
+  const ev35 = stepPlayerPhysics(coconutIntruder, idle, 1 / 60, 0, -20, 34);
+  assert.equal(ev35.justRespawned, true);
+  assert.equal(ev35.bouncedFromZone, '35-Bee Zone');
+  assert.equal(ev35.bouncedRequiredBees, 35);
+  assert.equal(coconutIntruder.x, 0);
+  assert.equal(coconutIntruder.z, -20);
+
+  // With 35 bees, standing in Coconut Field is allowed with zero bounceback
+  const coconutAllowed = createInitialPlayerState(-157, 127, 68);
+  const evOk = stepPlayerPhysics(coconutAllowed, idle, 1 / 60, 0, -20, 35);
+  assert.equal(evOk.justRespawned, false);
+  assert.equal(evOk.bouncedFromZone, null);
+  assert.equal(coconutAllowed.x, -157);
+  assert.equal(coconutAllowed.z, 127);
 });

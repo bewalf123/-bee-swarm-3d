@@ -9,6 +9,9 @@ import {
   createRibbonEmblemTexture,
   createSignTexture,
 } from './bssProceduralAssets';
+import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog';
+import { GATE_ARCH_DIMENSIONS } from './progressionGateAccess';
+import { CANNON_DEFS, TELEPORTER_DEFS, type CannonDef, type TeleporterDef } from './worldTransport';
 
 export interface AnimatedBeeEntry {
   rig: CubeBeeRig;
@@ -61,54 +64,68 @@ function buildGateArch(
   });
   bag.materials.push(archMat, barrierMat);
 
-  const scaleW = isBear30 ? 1.35 : 1.0;
-  const pillarGeo = new THREE.BoxGeometry(1.6 * scaleW, 5.4 * scaleW, 1.6 * scaleW);
-  const lintelGeo = new THREE.BoxGeometry(8.4 * scaleW, 1.55 * scaleW, 1.8 * scaleW);
-  const barrierGeo = new THREE.PlaneGeometry(5.2 * scaleW, 4.5 * scaleW);
+  // 1:1 Roblox stud arch dimensions shared directly with PROGRESSION_GATE_BARRIER_COLLIDERS
+  const scale = isBear30 ? GATE_ARCH_DIMENSIONS.bearGateScale : 1.0;
+  const pW = GATE_ARCH_DIMENSIONS.pillarWidth * scale;
+  const pH = GATE_ARCH_DIMENSIONS.pillarHeight * scale;
+  const pD = GATE_ARCH_DIMENSIONS.pillarDepth * scale;
+  const pOff = GATE_ARCH_DIMENSIONS.pillarOffset * scale;
+  const lW = GATE_ARCH_DIMENSIONS.lintelWidth * scale;
+  const lH = GATE_ARCH_DIMENSIONS.lintelHeight * scale;
+  const lD = GATE_ARCH_DIMENSIONS.lintelDepth * scale;
+  const bW = GATE_ARCH_DIMENSIONS.barrierWidth * scale;
+  const bH = GATE_ARCH_DIMENSIONS.barrierHeight * scale;
+
+  const pillarGeo = new THREE.BoxGeometry(pW, pH, pD);
+  const lintelGeo = new THREE.BoxGeometry(lW, lH, lD);
+  const barrierGeo = new THREE.PlaneGeometry(bW, bH);
   bag.geometries.push(pillarGeo, lintelGeo, barrierGeo);
 
   const leftPillar = new THREE.Mesh(pillarGeo, archMat);
-  leftPillar.position.set(-3.3 * scaleW, 2.7 * scaleW, 0);
+  leftPillar.position.set(-pOff, pH * 0.5, 0);
   leftPillar.castShadow = castShadow;
+  leftPillar.receiveShadow = true;
   const rightPillar = new THREE.Mesh(pillarGeo, archMat);
-  rightPillar.position.set(3.3 * scaleW, 2.7 * scaleW, 0);
+  rightPillar.position.set(pOff, pH * 0.5, 0);
   rightPillar.castShadow = castShadow;
+  rightPillar.receiveShadow = true;
   const lintel = new THREE.Mesh(lintelGeo, archMat);
-  lintel.position.set(0, 5.8 * scaleW, 0);
+  lintel.position.set(0, pH + lH * 0.35, 0);
   lintel.castShadow = castShadow;
+  lintel.receiveShadow = true;
   const barrier = new THREE.Mesh(barrierGeo, barrierMat);
-  barrier.position.set(0, 2.4 * scaleW, 0);
+  barrier.position.set(0, bH * 0.5, 0);
   gateGroup.add(leftPillar, rightPillar, lintel, barrier);
 
+  const crownBaseY = pH + lH;
+
   if (beeVariant === 'ant') {
-    // Giant blocky Army Ant crowning the 20-Bee Ant Gate
     const antMat = new THREE.MeshStandardMaterial({ color: 0x1e241b, roughness: 0.65 });
     const helmetMat = new THREE.MeshStandardMaterial({ color: 0x3b6e2e, roughness: 0.55 });
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
     bag.materials.push(antMat, helmetMat, eyeMat);
 
     const antGroup = new THREE.Group();
-    antGroup.position.set(0, 7.6, 0.2);
-    const headGeo = new THREE.BoxGeometry(2.1, 1.7, 1.9);
-    const bodyGeo = new THREE.BoxGeometry(1.7, 1.4, 3.2);
-    const helmGeo = new THREE.BoxGeometry(2.35, 0.85, 2.15);
-    const eyeGeo = new THREE.BoxGeometry(0.42, 0.42, 0.2);
+    antGroup.position.set(0, crownBaseY + 2.4, 0.3);
+    const headGeo = new THREE.BoxGeometry(4.8, 3.8, 4.2);
+    const bodyGeo = new THREE.BoxGeometry(3.8, 3.2, 7.2);
+    const helmGeo = new THREE.BoxGeometry(5.2, 1.9, 4.8);
+    const eyeGeo = new THREE.BoxGeometry(0.95, 0.95, 0.45);
     bag.geometries.push(headGeo, bodyGeo, helmGeo, eyeGeo);
 
     const antHead = new THREE.Mesh(headGeo, antMat);
-    antHead.position.z = 1.2;
+    antHead.position.z = 2.6;
     const antBody = new THREE.Mesh(bodyGeo, antMat);
-    antBody.position.z = -1.1;
+    antBody.position.z = -2.4;
     const helm = new THREE.Mesh(helmGeo, helmetMat);
-    helm.position.set(0, 0.82, 1.2);
+    helm.position.set(0, 1.85, 2.6);
     const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.55, 0.15, 2.2);
+    eyeL.position.set(-1.25, 0.35, 4.8);
     const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.55, 0.15, 2.2);
+    eyeR.position.set(1.25, 0.35, 4.8);
     antGroup.add(antHead, antBody, helm, eyeL, eyeR);
     gateGroup.add(antGroup);
   } else if (beeVariant === 'bear_30') {
-    // Iconic Giant Golden Bear-Head Arch + Party Hat atop 30-Bee Gate!
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xeab308,
       roughness: 0.42,
@@ -119,38 +136,39 @@ function buildGateArch(
     const snoutMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 });
     bag.materials.push(goldMat, hatMat, pomMat, snoutMat);
 
-    const headGeo = new THREE.BoxGeometry(6.8, 5.2, 4.4);
-    const earGeo = new THREE.CylinderGeometry(1.4, 1.4, 0.9, 14);
+    const headGeo = new THREE.BoxGeometry(15.0, 11.5, 9.8);
+    const earGeo = new THREE.CylinderGeometry(3.1, 3.1, 2.0, 14);
     earGeo.rotateX(Math.PI / 2);
-    const snoutGeo = new THREE.BoxGeometry(2.8, 1.8, 1.1);
-    const hatGeo = new THREE.ConeGeometry(1.8, 4.4, 10);
-    const pomGeo = new THREE.SphereGeometry(0.65, 10, 8);
+    const snoutGeo = new THREE.BoxGeometry(6.2, 4.0, 2.4);
+    const hatGeo = new THREE.ConeGeometry(4.0, 9.6, 10);
+    const pomGeo = new THREE.SphereGeometry(1.4, 10, 8);
     bag.geometries.push(headGeo, earGeo, snoutGeo, hatGeo, pomGeo);
 
     const bearHead = new THREE.Mesh(headGeo, goldMat);
-    bearHead.position.set(0, 10.6, 0);
+    bearHead.position.set(0, crownBaseY + 5.5, 0);
     bearHead.castShadow = castShadow;
     const earL = new THREE.Mesh(earGeo, goldMat);
-    earL.position.set(-2.9, 13.4, 0);
+    earL.position.set(-6.4, crownBaseY + 11.6, 0);
     const earR = new THREE.Mesh(earGeo, goldMat);
-    earR.position.set(2.9, 13.4, 0);
+    earR.position.set(6.4, crownBaseY + 11.6, 0);
     const snout = new THREE.Mesh(snoutGeo, snoutMat);
-    snout.position.set(0, 9.8, 2.45);
+    snout.position.set(0, crownBaseY + 3.8, 5.4);
     const hat = new THREE.Mesh(hatGeo, hatMat);
-    hat.position.set(0.8, 15.1, 0);
+    hat.position.set(1.8, crownBaseY + 15.2, 0);
     hat.rotation.z = -0.18;
     const pom = new THREE.Mesh(pomGeo, pomMat);
-    pom.position.set(1.2, 17.3, 0);
+    pom.position.set(2.7, crownBaseY + 20.0, 0);
 
     gateGroup.add(bearHead, earL, earR, snout, hat, pom);
   } else {
-    const beeRig = createCubeBeeMesh(beeVariant, 2.1, castShadow, bag);
-    beeRig.group.position.set(0, 8.0, 0.2);
+    const beeRig = createCubeBeeMesh(beeVariant, 4.4, castShadow, bag);
+    const beeY = crownBaseY + 3.6;
+    beeRig.group.position.set(0, beeY, 0.4);
     animatedBees.push({
       rig: beeRig,
-      baseY: 8.0,
+      baseY: beeY,
       phase: x * 0.2,
-      bobAmp: 0.22,
+      bobAmp: 0.55,
       flapSpeed: 12,
     });
     gateGroup.add(beeRig.group);
@@ -159,45 +177,114 @@ function buildGateArch(
   root.add(gateGroup);
 }
 
-function buildCannonProp(
-  ctx: UpperWorldContext,
-  x: number,
-  y: number,
-  z: number,
-  barrelColor: number,
-  rotY: number,
-): void {
+function buildCanonicalLauncherProp(ctx: UpperWorldContext, cannon: CannonDef): void {
   const { root, bag, castShadow } = ctx;
   const g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.rotation.y = rotY;
+  g.position.set(cannon.origin.x, cannon.origin.y, cannon.origin.z);
+
+  // Aim launcher visually along its solved ballistic horizontal vector (vx, vz)
+  g.rotation.y = Math.atan2(-cannon.launchVelocity.vx, -cannon.launchVelocity.vz);
 
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d1e, roughness: 0.82 });
-  const barrelMat = new THREE.MeshStandardMaterial({ color: barrelColor, roughness: 0.45 });
+  const barrelMat = new THREE.MeshStandardMaterial({ color: cannon.barrelColor, roughness: 0.45 });
   bag.materials.push(woodMat, barrelMat);
 
-  const carriageGeo = new THREE.BoxGeometry(2.4, 0.95, 2.6);
-  const wheelGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.3, 12);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const barrelGeo = new THREE.CylinderGeometry(0.68, 0.88, 3.2, 14);
-  barrelGeo.rotateX(Math.PI / 2);
-  bag.geometries.push(carriageGeo, wheelGeo, barrelGeo);
+  if (cannon.id === 'slingshot') {
+    // Classic wooden Y-frame Slingshot at 1:1 Roblox stud scale
+    const postGeo = new THREE.BoxGeometry(1.1, 5.5, 1.1);
+    const forkGeo = new THREE.BoxGeometry(0.9, 4.2, 0.9);
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 });
+    const bandGeo = new THREE.BoxGeometry(5.6, 0.45, 0.55);
+    bag.materials.push(bandMat);
+    bag.geometries.push(postGeo, forkGeo, bandGeo);
 
-  const carriage = new THREE.Mesh(carriageGeo, woodMat);
-  carriage.position.y = 0.8;
-  carriage.castShadow = castShadow;
-  for (const sx of [-1.3, 1.3]) {
-    for (const sz of [-0.85, 0.85]) {
-      const w = new THREE.Mesh(wheelGeo, woodMat);
-      w.position.set(sx, 0.6, sz);
-      g.add(w);
+    const post = new THREE.Mesh(postGeo, woodMat);
+    post.position.y = 2.75;
+    post.castShadow = castShadow;
+    const forkL = new THREE.Mesh(forkGeo, woodMat);
+    forkL.position.set(-2.1, 6.8, 0);
+    forkL.rotation.z = 0.42;
+    const forkR = new THREE.Mesh(forkGeo, woodMat);
+    forkR.position.set(2.1, 6.8, 0);
+    forkR.rotation.z = -0.42;
+    const band = new THREE.Mesh(bandGeo, bandMat);
+    band.position.set(0, 8.2, 0.3);
+    g.add(post, forkL, forkR, band);
+  } else {
+    // 1:1 Roblox stud cannon carriage & angled barrel
+    const carriageGeo = new THREE.BoxGeometry(5.8, 2.2, 6.4);
+    const wheelGeo = new THREE.CylinderGeometry(1.5, 1.5, 0.72, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const barrelGeo = new THREE.CylinderGeometry(1.65, 2.1, 7.8, 16);
+    barrelGeo.rotateX(Math.PI / 2);
+    bag.geometries.push(carriageGeo, wheelGeo, barrelGeo);
+
+    const carriage = new THREE.Mesh(carriageGeo, woodMat);
+    carriage.position.y = 1.9;
+    carriage.castShadow = castShadow;
+    for (const sx of [-3.1, 3.1]) {
+      for (const sz of [-2.1, 2.1]) {
+        const w = new THREE.Mesh(wheelGeo, woodMat);
+        w.position.set(sx, 1.5, sz);
+        g.add(w);
+      }
     }
+    const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+    barrel.position.set(0, 4.4, -0.5);
+    barrel.rotation.x = 0.52;
+    barrel.castShadow = castShadow;
+    g.add(carriage, barrel);
   }
-  const barrel = new THREE.Mesh(barrelGeo, barrelMat);
-  barrel.position.set(0, 1.85, -0.2);
-  barrel.rotation.x = 0.52;
-  barrel.castShadow = castShadow;
-  g.add(carriage, barrel);
+
+  root.add(g);
+}
+
+function buildFactionTeleporterPad(ctx: UpperWorldContext, tp: TeleporterDef): void {
+  const { root, bag, castShadow } = ctx;
+  const g = new THREE.Group();
+  g.position.set(tp.origin.x, tp.origin.y, tp.origin.z);
+
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: tp.padColor,
+    roughness: 0.38,
+    metalness: 0.18,
+  });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: tp.factionColor === 'blue' ? 0x60a5fa : 0xf87171,
+    emissive: tp.padColor,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+  });
+  const signTex = createSignTexture(
+    tp.factionColor === 'blue' ? 'Blue TP' : 'Red TP',
+    tp.factionColor === 'blue' ? '#1e3a8a' : '#7f1d1d',
+    '#ffffff',
+    256,
+    64,
+    38,
+  );
+  bag.textures.push(signTex);
+  const signMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: signTex });
+  bag.materials.push(ringMat, glowMat, signMat);
+
+  const baseGeo = new THREE.CylinderGeometry(4.4, 4.9, 0.7, 20);
+  const padGeo = new THREE.CylinderGeometry(3.5, 3.5, 0.85, 20);
+  const postGeo = new THREE.BoxGeometry(0.6, 7.2, 0.6);
+  const signGeo = new THREE.BoxGeometry(5.6, 1.6, 0.45);
+  bag.geometries.push(baseGeo, padGeo, postGeo, signGeo);
+
+  const base = new THREE.Mesh(baseGeo, ringMat);
+  base.position.y = 0.35;
+  base.castShadow = castShadow;
+  base.receiveShadow = true;
+  const pad = new THREE.Mesh(padGeo, glowMat);
+  pad.position.y = 0.48;
+  const post = new THREE.Mesh(postGeo, ringMat);
+  post.position.set(0, 3.6, -4.6);
+  const sign = new THREE.Mesh(signGeo, [ringMat, ringMat, ringMat, ringMat, signMat, ringMat]);
+  sign.position.set(0, 7.4, -4.6);
+
+  g.add(base, pad, post, sign);
   root.add(g);
 }
 
@@ -257,23 +344,52 @@ function buildPortalRing(
   root.add(g);
 }
 
+const GATE_VISUAL_STYLES: Readonly<
+  Record<string, { color: number; variant: CubeBeeVariant | 'ant' | 'bear_30' }>
+> = {
+  gate_5_bee: { color: 0x4b87d6, variant: 'basic' },
+  gate_10_bee: { color: 0x5c8ec4, variant: 'brave' },
+  gate_15_bee: { color: 0x5c8ec4, variant: 'honey' },
+  gate_20_bee: { color: 0x6b533b, variant: 'ant' },
+  gate_25_bee: { color: 0x737b84, variant: 'lion' },
+  gate_30_bee: { color: 0xdca722, variant: 'bear_30' },
+  gate_35_bee: { color: 0x94a3b8, variant: 'windy' },
+};
+
 /**
- * Builds all 7 Progression Gates and recognizable blocky silhouettes across
- * 5-Bee, 10-Bee, 15-Bee, 20-Bee, 25-Bee, 30-Bee, and 35-Bee zones.
+ * Builds all 7 canonical Progression Gates, all 4 discovered-bee-type Launchers,
+ * both Faction HQ Teleporter pads (Stage 4), and upper zone silhouettes (Stage 5).
  */
 export function buildAllUpperZonesAndGates(ctx: UpperWorldContext): void {
   const { root, bag, animatedBees, castShadow } = ctx;
 
   // =========================================================================
-  // 1. ALL 7 PROGRESSION GATES (calibrated coordinates)
+  // 1. ALL 7 CANONICAL PROGRESSION GATES (bound to PROGRESSION_GATE_CATALOG / WORLD_REFERENCE)
   // =========================================================================
-  buildGateArch(ctx, 15.8, 4.5, -39.2, 0x4b87d6, '5', 'basic', 0);
-  buildGateArch(ctx, 55.8, 9.5, -61.4, 0x5c8ec4, '10', 'brave', 0);
-  buildGateArch(ctx, -23.8, 9.5, -60.6, 0x5c8ec4, '15', 'honey', 0);
-  buildGateArch(ctx, 25.6, 1.0, 24.8, 0x6b533b, '20', 'ant', Math.PI);
-  buildGateArch(ctx, 34.2, 18.5, -64.2, 0x737b84, '25', 'lion', 0);
-  buildGateArch(ctx, 22.6, 18.5, -96.8, 0xdca722, '30', 'bear_30', 0);
-  buildGateArch(ctx, -45.8, 0.0, 18.6, 0x94a3b8, '35', 'windy', Math.PI);
+  for (const gate of PROGRESSION_GATE_CATALOG) {
+    const style = GATE_VISUAL_STYLES[gate.id] ?? { color: 0x5c8ec4, variant: 'basic' as const };
+    const rotY = gate.passAxis === 'x' ? Math.PI * 0.5 : 0;
+    buildGateArch(
+      ctx,
+      gate.x,
+      gate.y,
+      gate.z,
+      style.color,
+      String(gate.requiredBees),
+      style.variant,
+      rotY,
+    );
+  }
+
+  // =========================================================================
+  // 1b. ALL 4 CANONICAL BALLISTIC LAUNCHERS & BOTH HQ TELEPORTER PADS (Stage 4)
+  // =========================================================================
+  for (const cannon of CANNON_DEFS) {
+    buildCanonicalLauncherProp(ctx, cannon);
+  }
+  for (const tp of TELEPORTER_DEFS) {
+    buildFactionTeleporterPad(ctx, tp);
+  }
 
   // =========================================================================
   // 2. 5-BEE TERRACE LANDMARKS (Moon Amulet Cliff, Vicious Claim, Panda Bear)
@@ -369,7 +485,6 @@ export function buildAllUpperZonesAndGates(ctx: UpperWorldContext): void {
   scienceBear.position.set(65.5, 11.5, -48.5);
   scienceBear.rotation.y = -Math.PI * 0.35;
   root.add(scienceBear);
-  buildCannonProp(ctx, 64.5, 11.5, -53.8, 0xfacc15, Math.PI * 0.65);
 
   // White Tunnel mouth between Pineapple and Stump Field
   const tunnelMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72 });
@@ -525,8 +640,7 @@ export function buildAllUpperZonesAndGates(ctx: UpperWorldContext): void {
   redHqGroup.add(redBody, roofSlopeN, roofSlopeS, redSign, scytheGroup, rileyRig.group);
   root.add(redHqGroup);
 
-  // Blue Cannon & RJ Shop on 15-Bee West Ridge
-  buildCannonProp(ctx, -32.8, 9.5, -47.0, 0x2563eb, -Math.PI * 0.55);
+  // Blue Cannon is rendered at canonical (-189, 69, -310) via CANNON_DEFS above.
 
   // Polar Bear on +14.0 mid-cliff ledge right beside L-shaped 15->25 stone ramp
   const polarBear = createBlockyBearMesh('polar', 1.15, castShadow, bag);

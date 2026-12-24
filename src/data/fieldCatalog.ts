@@ -159,6 +159,7 @@ export type ProgressionGateId =
 
 export interface ProgressionGateCatalogEntry {
   readonly id: ProgressionGateId;
+  readonly referenceId: string;
   readonly canonicalName: string;
   readonly mapDatabaseId: string;
   readonly requiredBees: number;
@@ -167,6 +168,7 @@ export interface ProgressionGateCatalogEntry {
   readonly y: number;
   readonly z: number;
   readonly interactionRadius: number;
+  readonly passAxis: 'z' | 'x';
   readonly facing: string;
   readonly unlockedFieldIds: readonly string[];
   readonly evidence: FieldEvidenceMetadata;
@@ -510,6 +512,7 @@ function makeGateEntry(
   }
   return {
     id,
+    referenceId: landmark.referenceId ?? id,
     canonicalName: spec.canonicalName,
     mapDatabaseId: spec.mapDatabaseId,
     requiredBees: landmark.requiredBees,
@@ -518,6 +521,7 @@ function makeGateEntry(
     y: landmark.y,
     z: landmark.z,
     interactionRadius: landmark.radius,
+    passAxis: landmark.passAxis ?? 'z',
     facing: spec.facing,
     unlockedFieldIds: spec.unlockedFieldIds,
     evidence: spec.evidence,
@@ -525,7 +529,7 @@ function makeGateEntry(
 }
 
 /**
- * All 7 progression gate metadata records (coordinates migrated in Stage 4).
+ * All 7 canonical progression gate metadata records bound directly to WORLD_REFERENCE (Stage 4).
  */
 export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = [
   makeGateEntry('gate_5_bee', {

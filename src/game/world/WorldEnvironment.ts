@@ -1668,33 +1668,7 @@ export class WorldEnvironment {
     lbGroup.add(lbBoard);
     this.root.add(lbGroup);
 
-    // 3. Red Cannon at calibrated (-24.2, 0, +6.4)
-    const cannonGroup = new THREE.Group();
-    cannonGroup.position.set(-24.2, 0, 6.4);
-    cannonGroup.rotation.y = -0.52;
-    const carriageGeo = new THREE.BoxGeometry(2.6, 1.0, 2.8);
-    const wheelGeo = new THREE.CylinderGeometry(0.65, 0.65, 0.32, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const barrelGeo = new THREE.CylinderGeometry(0.72, 0.92, 3.4, 14);
-    barrelGeo.rotateX(Math.PI / 2);
-    this.bag.geometries.push(carriageGeo, wheelGeo, barrelGeo);
-
-    const carriage = new THREE.Mesh(carriageGeo, woodMat);
-    carriage.position.y = 0.85;
-    carriage.castShadow = castShadow;
-    for (const sx of [-1.42, 1.42]) {
-      for (const sz of [-0.95, 0.95]) {
-        const w = new THREE.Mesh(wheelGeo, woodMat);
-        w.position.set(sx, 0.65, sz);
-        cannonGroup.add(w);
-      }
-    }
-    const barrel = new THREE.Mesh(barrelGeo, redMat);
-    barrel.position.set(0, 1.95, -0.2);
-    barrel.rotation.x = 0.55;
-    barrel.castShadow = castShadow;
-    cannonGroup.add(carriage, barrel);
-    this.root.add(cannonGroup);
+    // 3. Red Cannon & Slingshot are now rendered at canonical 1:1 stud coordinates via CANNON_DEFS in worldLandmarksUpper.ts.
 
     // 4. Ticket Shop Tent moved to calibrated SW corner (-23.4, 0, +17.6)
     const tentGroup = new THREE.Group();

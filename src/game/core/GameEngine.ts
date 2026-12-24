@@ -27,10 +27,17 @@ import {
   launchPlayerFromCannon,
   respawnPlayer,
   stepPlayerPhysics,
+  teleportPlayer,
 } from '../player/playerPhysics';
 import { SaveManager } from '../save/SaveManager';
 import { SaveData } from '../save/saveSchema';
 import { canAccessProgressionGate } from '../world/progressionGateAccess';
+import {
+  type CannonId,
+  type TeleporterId,
+  checkCannonAccess,
+  checkTeleporterAccess,
+} from '../world/worldTransport';
 
 export type GameLifecycleState = 'title' | 'playing' | 'paused';
 
@@ -91,6 +98,8 @@ const _idleEvents: PlayerStepEvents = {
   justLanded: false,
   landImpactSpeed: 0,
   justRespawned: false,
+  bouncedFromZone: null,
+  bouncedRequiredBees: null,
   horizontalSpeed: 0,
   distanceMoved: 0,
 };
@@ -120,6 +129,7 @@ export class GameEngine {
   private nearbyLandmark: InteractiveLandmarkDef | null = null;
   private activeNotice: WorldNotice | null = null;
   private noticeClearTimer = 0;
+  private readonly cannonCooldownUntil = new Map<CannonId, number>();
   private checklist: StarterChecklistState = {
     claimedHive: false,
     visitedNoobShop: false,
@@ -473,36 +483,41 @@ export class GameEngine {
         actionText: 'Check Honey Dispenser',
       };
     }
-    if (landmark.kind === 'red_cannon') {
+    if (
+      landmark.kind === 'red_cannon' ||
+      landmark.kind === 'blue_cannon' ||
+      landmark.kind === 'yellow_cannon' ||
+      landmark.kind === 'slingshot'
+    ) {
+      const access = checkCannonAccess(landmark.kind, save.progression.discoveredBeeTypes);
+      const cdRemaining = Math.max(
+        0,
+        (this.cannonCooldownUntil.get(landmark.kind) ?? 0) - this.simElapsed,
+      );
       return {
         landmarkId: landmark.id,
         kind: landmark.kind,
-        title: 'Red Cannon',
-        actionText: 'Fire Red Cannon',
+        title: access.cannon.title,
+        actionText: !access.allowed
+          ? `Locked (${access.discoveredCount}/${access.requiredCount} Bee Types)`
+          : cdRemaining > 0.05
+            ? `Cooling Down (${cdRemaining.toFixed(1)}s)`
+            : `Launch to ${access.cannon.targetName}`,
       };
     }
-    if (landmark.kind === 'blue_cannon') {
+    if (landmark.kind === 'teleporter') {
+      const access = checkTeleporterAccess(
+        landmark.id as TeleporterId,
+        save.hive.bees.length,
+        save.progression.discoveredBeeTypes,
+      );
       return {
         landmarkId: landmark.id,
         kind: landmark.kind,
-        title: 'Blue Cannon',
-        actionText: 'Fire Blue Cannon',
-      };
-    }
-    if (landmark.kind === 'yellow_cannon') {
-      return {
-        landmarkId: landmark.id,
-        kind: landmark.kind,
-        title: 'Yellow Cannon',
-        actionText: 'Fire Yellow Cannon',
-      };
-    }
-    if (landmark.kind === 'slingshot') {
-      return {
-        landmarkId: landmark.id,
-        kind: landmark.kind,
-        title: 'Slingshot',
-        actionText: 'Launch Slingshot',
+        title: access.teleporter.title,
+        actionText: access.allowed
+          ? `Teleport to ${access.teleporter.destinationName}`
+          : `${access.teleporter.title} Locked`,
       };
     }
     if (landmark.kind === 'ticket_tent') {
@@ -615,34 +630,81 @@ export class GameEngine {
         title: 'Honey Dispenser',
         body: 'Dispenses free bonus Honey once per hour after your hive economy goes live in Stage 4.',
       };
-    } else if (landmark.kind === 'red_cannon') {
-      launchPlayerFromCannon(this.playerState, 14.5, 25.0, -24.5);
-      this.audio.playJump();
-      notice = {
-        title: 'Red Cannon Fired!',
-        body: 'Launching across the Starter Meadow toward the 5-Bee Terrace!',
-      };
-    } else if (landmark.kind === 'blue_cannon') {
-      launchPlayerFromCannon(this.playerState, 24.0, 25.0, -14.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Blue Cannon Fired!',
-        body: 'Soaring East across the mountain toward Mountain Top!',
-      };
-    } else if (landmark.kind === 'yellow_cannon') {
-      launchPlayerFromCannon(this.playerState, -22.0, 23.0, -12.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Yellow Cannon Fired!',
-        body: 'Launching West from Science Bear terrace!',
-      };
-    } else if (landmark.kind === 'slingshot') {
-      launchPlayerFromCannon(this.playerState, -4.0, 18.0, -18.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Slingshot Launched!',
-        body: 'Flinging across Blue Flower Field toward the 5-Bee Terrace!',
-      };
+    } else if (
+      landmark.kind === 'red_cannon' ||
+      landmark.kind === 'blue_cannon' ||
+      landmark.kind === 'yellow_cannon' ||
+      landmark.kind === 'slingshot'
+    ) {
+      const cannonId: CannonId = landmark.kind;
+      const access = checkCannonAccess(cannonId, save.progression.discoveredBeeTypes);
+      if (!access.allowed) {
+        this.audio.playUiClick(0.75);
+        notice = {
+          title: `${access.cannon.title} — Locked`,
+          body: `Requires ${access.requiredCount} discovered bee types (current: ${access.discoveredCount}/${access.requiredCount}). Discover ${access.missingCount} more unique bee type(s) to unlock.`,
+        };
+      } else {
+        const cdEnd = this.cannonCooldownUntil.get(cannonId) ?? 0;
+        if (this.simElapsed < cdEnd) {
+          const remaining = cdEnd - this.simElapsed;
+          this.audio.playUiClick(0.8);
+          notice = {
+            title: `${access.cannon.title} — Cooling Down`,
+            body: `Ready to launch again in ${remaining.toFixed(1)}s.`,
+          };
+        } else {
+          const { origin, launchVelocity, cooldownSeconds } = access.cannon;
+          this.playerState.x = origin.x;
+          this.playerState.y = origin.y;
+          this.playerState.z = origin.z;
+          launchPlayerFromCannon(
+            this.playerState,
+            launchVelocity.vx,
+            launchVelocity.vy,
+            launchVelocity.vz,
+          );
+          this.cannonCooldownUntil.set(cannonId, this.simElapsed + cooldownSeconds);
+          this.audio.playJump();
+          notice = {
+            title: `${access.cannon.title} Fired!`,
+            body: `Launching along calibrated ballistic arc toward ${access.cannon.targetName}!`,
+          };
+        }
+      }
+    } else if (landmark.kind === 'teleporter') {
+      const tpId = landmark.id as TeleporterId;
+      const access = checkTeleporterAccess(
+        tpId,
+        save.hive.bees.length,
+        save.progression.discoveredBeeTypes,
+      );
+      if (!access.allowed) {
+        this.audio.playUiClick(0.75);
+        notice = {
+          title: `${access.teleporter.title} — Locked`,
+          body: access.reason ?? 'Teleporter requirements not met.',
+        };
+      } else {
+        const { destination, destinationFacingYaw, destinationName } = access.teleporter;
+        teleportPlayer(
+          this.playerState,
+          destination.x,
+          destination.y,
+          destination.z,
+          destinationFacingYaw,
+        );
+        this.currentZoneName = getZoneNameAt(
+          this.playerState.x,
+          this.playerState.z,
+          this.playerState.y,
+        );
+        this.audio.playStartChime();
+        notice = {
+          title: `${access.teleporter.title} Activated!`,
+          body: `Warped cleanly to ${destinationName}.`,
+        };
+      }
     } else if (landmark.kind === 'pro_shop' || landmark.kind === 'mountain_top_shop') {
       this.audio.playUiClick(1.1);
       notice = {
@@ -862,6 +924,7 @@ export class GameEngine {
       reachedFiveBeeZone: false,
     };
     this.activeNotice = null;
+    this.cannonCooldownUntil.clear();
     this.playerCharacter.setPollenFillRatio(0);
     this.playerCharacter.sync(
       this.playerState,
@@ -1056,6 +1119,15 @@ export class GameEngine {
         if (stepSound) this.audio.playFootstep();
 
         let snapshotDirty = false;
+
+        if (events.bouncedFromZone) {
+          this.activeNotice = {
+            title: `${events.bouncedFromZone} — Locked`,
+            body: `Requires ${events.bouncedRequiredBees ?? 5} Bees in your Hive. Returned to Starter Spawn.`,
+          };
+          this.noticeClearTimer = 4.5;
+          snapshotDirty = true;
+        }
 
         const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
         if (nextZone !== this.currentZoneName) {

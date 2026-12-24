@@ -179,6 +179,7 @@ export type InteractiveLandmarkKind =
   | 'blue_cannon'
   | 'yellow_cannon'
   | 'slingshot'
+  | 'teleporter'
   | 'ticket_tent'
   | 'leaderboard'
   | 'portal';
@@ -190,11 +191,13 @@ import {
   getFieldReference,
   getLandmarkReference,
 } from '../../data/worldReferenceLoader';
+import { getCannonDef, getTeleporterDef } from './worldTransport';
 
 export { HIVE_SLOT_IDS, type HiveSlotId };
 
 export interface InteractiveLandmarkDef {
   id: string;
+  referenceId?: string;
   kind: InteractiveLandmarkKind;
   title: string;
   x: number;
@@ -204,6 +207,8 @@ export interface InteractiveLandmarkDef {
   hiveIndex?: number;
   hiveSlotId?: HiveSlotId;
   requiredBees?: number;
+  /** Travel axis passing through a progression gate arch ('z' = N/S passage, 'x' = E/W passage). */
+  passAxis?: 'z' | 'x';
 }
 
 /**
@@ -276,12 +281,54 @@ export const WORLD_TIERS: readonly MountainTierDef[] = [
     confidenceLevel: 'high',
   },
   {
+    id: 'tier_starter_red_cannon_pad',
+    name: 'Starter Zone',
+    requiredBees: 0,
+    minX: -152.0,
+    maxX: -132.0,
+    minZ: 4.0,
+    maxZ: 22.0,
+    elevation: refLandmarkElev('red_cannon', 13.0),
+    cliffColor: 0xaba07e,
+    grassColor: 0x8f96a0,
+    solidCap: true,
+    confidenceLevel: 'high',
+  },
+  {
+    id: 'tier_starter_slingshot_ledge',
+    name: 'Starter Zone',
+    requiredBees: 0,
+    minX: 210.0,
+    maxX: 230.0,
+    minZ: -199.5,
+    maxZ: -195.1,
+    elevation: refLandmarkElev('slingshot', 12.0),
+    cliffColor: 0xaba07e,
+    grassColor: 0x58bf40,
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'tier_starter_blue_hq_roof',
+    name: 'Blue HQ',
+    requiredBees: 0,
+    minX: 358.0,
+    maxX: 416.0,
+    minZ: -262.0,
+    maxZ: -240.0,
+    elevation: 22.0,
+    baseY: 20.0,
+    cliffColor: 0x1d4ed8,
+    grassColor: 0x3b82f6,
+    solidCap: true,
+    confidenceLevel: 'medium',
+  },
+  {
     id: 'tier_clover',
     name: 'Clover Plateau',
     requiredBees: 0,
     minX: 206.0,
     maxX: 346.0,
-    minZ: -198.0,
+    minZ: -195.0,
     maxZ: -84.0,
     elevation: refFieldElev('clover_field', 30.0),
     cliffColor: 0xaba07e,
@@ -809,6 +856,35 @@ export const WORLD_OVERHANGS: readonly OverhangVolumeDef[] = [
  * Every ramp matches its start/end terrace elevations monotonically with gentle climb slopes.
  */
 export const WORLD_RAMPS: readonly WorldRampDef[] = [
+  // Starter Hive Row West -> Red Cannon Pad (+0 -> +13)
+  {
+    id: 'ramp_hive_to_red_cannon',
+    axis: 'z',
+    centerX: -142.0,
+    width: 14.0,
+    startZ: -12.0,
+    endZ: 4.0,
+    startY: 0.0,
+    endY: 13.0,
+    deckColor: 0x9ea2a8,
+    curbColor: 0x7a7f87,
+  },
+  // Starter Basin -> Slingshot Ledge beside Blue Flower below Clover (+0 -> +12)
+  {
+    id: 'ramp_starter_to_slingshot',
+    axis: 'x',
+    centerX: 202.0,
+    centerZ: -197.3,
+    width: 4.4,
+    startX: 194.0,
+    endX: 210.0,
+    startZ: -199.5,
+    endZ: -195.1,
+    startY: 0.0,
+    endY: 12.0,
+    deckColor: 0x58bf40,
+    curbColor: 0x3b9129,
+  },
   // Starter -> Clover Plateau (+0 -> +30)
   {
     id: 'ramp_starter_to_clover',
@@ -1520,17 +1596,6 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
     maxY: 5.0,
     blocksCamera: true,
   },
-  // Red Cannon carriage (West of Hive Row)
-  {
-    id: 'red_cannon',
-    minX: -26.2,
-    maxX: -22.2,
-    minZ: 4.6,
-    maxZ: 8.2,
-    minY: 0,
-    maxY: 3.0,
-    blocksCamera: false,
-  },
   // Global Top Honeymakers leaderboard frame (East of Dandelion Field)
   {
     id: 'leaderboard_frame',
@@ -1551,27 +1616,6 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
     maxZ: -22.4,
     minY: 0,
     maxY: 11.2,
-    blocksCamera: true,
-  },
-  // 5-Bee Gate left & right pillars (wide pass-through gap in center)
-  {
-    id: 'gate_5_left',
-    minX: 11.4,
-    maxX: 13.0,
-    minZ: -40.0,
-    maxZ: -38.4,
-    minY: 4.5,
-    maxY: 10.5,
-    blocksCamera: true,
-  },
-  {
-    id: 'gate_5_right',
-    minX: 18.6,
-    maxX: 20.2,
-    minZ: -40.0,
-    maxZ: -38.4,
-    minY: 4.5,
-    maxY: 10.5,
     blocksCamera: true,
   },
   // Pro Shop on 10-Bee Deck
@@ -1621,8 +1665,43 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
   ...WORLD_OVERHANG_COLLIDERS,
 ] as const;
 
+function buildGateLandmarkFromRef(spec: {
+  id: string;
+  referenceId: string;
+  title: string;
+  requiredBees: number;
+  passAxis: 'z' | 'x';
+  yOverride?: number;
+  radius?: number;
+}): InteractiveLandmarkDef {
+  const ref = getLandmarkReference(spec.referenceId);
+  if (!ref || !ref.coordinates_threejs) {
+    throw new Error(`Missing canonical gate landmark '${spec.referenceId}' in WORLD_REFERENCE.`);
+  }
+  return {
+    id: spec.id,
+    referenceId: ref.id,
+    kind: 'bee_gate',
+    title: spec.title,
+    x: ref.coordinates_threejs.x,
+    y: spec.yOverride ?? ref.coordinates_threejs.y,
+    z: ref.coordinates_threejs.z,
+    radius: spec.radius ?? 12.0,
+    requiredBees: spec.requiredBees,
+    passAxis: spec.passAxis,
+  };
+}
+
+const _redCannon = getCannonDef('red_cannon');
+const _slingshot = getCannonDef('slingshot');
+const _yellowCannon = getCannonDef('yellow_cannon');
+const _blueCannon = getCannonDef('blue_cannon');
+const _blueHqTp = getTeleporterDef('blue_hq_teleporter');
+const _redHqTp = getTeleporterDef('red_hq_teleporter');
+
 /**
- * Calibrated interactive landmarks across the Starter Zone and all 7 Progression Gates + Bears/Portals.
+ * Calibrated interactive landmarks across the Starter Zone, all 7 Canonical Progression Gates,
+ * all 4 Discovered-Type Ballistic Cannons, and both Faction HQ Teleporters (Stage 4).
  */
 export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
   ...HIVE_SLAB_X_COORDS.map((x, idx) => ({
@@ -1681,23 +1760,47 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     z: 4.5,
     radius: 3.2,
   },
+  // Stage 4 Canonical Ballistic Launchers (Starter Zone)
   {
     id: 'red_cannon',
+    referenceId: _redCannon.referenceId,
     kind: 'red_cannon',
-    title: 'Red Cannon',
-    x: -21.8,
-    y: 0,
-    z: 6.4,
-    radius: 3.5,
+    title: _redCannon.title,
+    x: _redCannon.origin.x,
+    y: _redCannon.origin.y,
+    z: _redCannon.origin.z,
+    radius: 9.0,
   },
   {
     id: 'slingshot',
+    referenceId: _slingshot.referenceId,
     kind: 'slingshot',
-    title: 'Slingshot',
-    x: 29.0,
-    y: 0,
-    z: -24.0,
-    radius: 3.2,
+    title: _slingshot.title,
+    x: _slingshot.origin.x,
+    y: _slingshot.origin.y,
+    z: _slingshot.origin.z,
+    radius: 8.5,
+  },
+  // Stage 4 Canonical Faction HQ Teleporters
+  {
+    id: _blueHqTp.id,
+    referenceId: _blueHqTp.referenceId,
+    kind: 'teleporter',
+    title: _blueHqTp.title,
+    x: _blueHqTp.origin.x,
+    y: _blueHqTp.origin.y,
+    z: _blueHqTp.origin.z,
+    radius: 9.5,
+  },
+  {
+    id: _redHqTp.id,
+    referenceId: _redHqTp.referenceId,
+    kind: 'teleporter',
+    title: _redHqTp.title,
+    x: _redHqTp.origin.x,
+    y: _redHqTp.origin.y,
+    z: _redHqTp.origin.z,
+    radius: 9.5,
   },
   {
     id: 'ticket_tent',
@@ -1717,78 +1820,60 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     z: -12.4,
     radius: 3.4,
   },
-  // All 7 Progression Gates
-  {
+  // All 7 Canonical Progression Gates bound directly to WORLD_REFERENCE (Stage 4)
+  buildGateLandmarkFromRef({
     id: 'gate_5_bee',
-    kind: 'bee_gate',
+    referenceId: 'basic_bee_gate',
     title: '5-Bee Basic Bee Gate',
-    x: 15.8,
-    y: 4.5,
-    z: -39.2,
-    radius: 4.4,
     requiredBees: 5,
-  },
-  {
+    passAxis: 'z',
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_10_bee',
-    kind: 'bee_gate',
+    referenceId: 'brave_bee_gate',
     title: '10-Bee Brave Bee Gate',
-    x: 55.8,
-    y: 9.5,
-    z: -61.4,
-    radius: 4.4,
     requiredBees: 10,
-  },
-  {
+    passAxis: 'z',
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_15_bee',
-    kind: 'bee_gate',
+    referenceId: 'honey_bee_gate',
     title: '15-Bee Honey Bee Gate',
-    x: -23.8,
-    y: 9.5,
-    z: -60.6,
-    radius: 4.4,
     requiredBees: 15,
-  },
-  {
+    passAxis: 'z',
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_20_bee',
-    kind: 'bee_gate',
+    referenceId: 'ant_gate',
     title: '20-Bee Ant Gate',
-    x: 25.6,
-    y: 1.0,
-    z: 24.8,
-    radius: 4.4,
     requiredBees: 20,
-  },
-  {
+    passAxis: 'x',
+    // Sit flush on tier_20_plaza (+2.0) immediately East of Noob Shop
+    yOverride: 2.0,
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_25_bee',
-    kind: 'bee_gate',
+    referenceId: 'lion_bee_gate',
     title: '25-Bee Lion Bee Gate',
-    x: 34.2,
-    y: 18.5,
-    z: -64.2,
-    radius: 4.6,
     requiredBees: 25,
-  },
-  {
+    passAxis: 'x',
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_30_bee',
-    kind: 'bee_gate',
+    referenceId: 'bear_gate',
     title: '30-Bee Bear Gate',
-    x: 22.6,
-    y: 18.5,
-    z: -96.8,
-    radius: 4.8,
     requiredBees: 30,
-  },
-  {
+    passAxis: 'z',
+    radius: 14.0,
+  }),
+  buildGateLandmarkFromRef({
     id: 'gate_35_bee',
-    kind: 'bee_gate',
+    referenceId: 'windy_bee_gate',
     title: '35-Bee Windy Bee Gate',
-    x: -45.8,
-    y: 0.0,
-    z: 18.6,
-    radius: 4.6,
     requiredBees: 35,
-  },
-  // Upper Zone Bears, Shops & Portals
+    passAxis: 'x',
+  }),
+  // Upper Zone Bears, Shops & Portals (non-cannon/gate meshes migrated in Stage 5)
   {
     id: 'panda_bear',
     kind: 'panda_bear',
@@ -1809,12 +1894,13 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
   },
   {
     id: 'yellow_cannon',
+    referenceId: _yellowCannon.referenceId,
     kind: 'yellow_cannon',
-    title: 'Yellow Cannon',
-    x: 64.5,
-    y: 11.5,
-    z: -53.8,
-    radius: 3.4,
+    title: _yellowCannon.title,
+    x: _yellowCannon.origin.x,
+    y: _yellowCannon.origin.y,
+    z: _yellowCannon.origin.z,
+    radius: 9.0,
   },
   {
     id: 'pro_shop',
@@ -1836,12 +1922,13 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
   },
   {
     id: 'blue_cannon',
+    referenceId: _blueCannon.referenceId,
     kind: 'blue_cannon',
-    title: 'Blue Cannon',
-    x: -32.8,
-    y: 9.5,
-    z: -47.0,
-    radius: 3.5,
+    title: _blueCannon.title,
+    x: _blueCannon.origin.x,
+    y: _blueCannon.origin.y,
+    z: _blueCannon.origin.z,
+    radius: 9.0,
   },
   {
     id: 'dapper_bear',

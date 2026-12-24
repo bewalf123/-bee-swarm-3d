@@ -5,7 +5,11 @@ import {
   sampleFloorHeightAt,
   sampleGroundHeight,
 } from '../world/worldTerrain';
-import { PROGRESSION_GATE_BARRIER_COLLIDERS } from '../world/progressionGateAccess';
+import {
+  PROGRESSION_GATE_BARRIER_COLLIDERS,
+  canAccessProgressionGate,
+  findLockedZoneViolation,
+} from '../world/progressionGateAccess';
 
 export interface PlayerPhysicsState {
   x: number;
@@ -16,6 +20,8 @@ export interface PlayerPhysicsState {
   vz: number;
   facingYaw: number;
   grounded: boolean;
+  /** True during an uninterrupted ballistic cannon arc so horizontal velocity follows pure parabola. */
+  cannonBallistic: boolean;
   coyoteTimer: number;
   jumpBufferTimer: number;
   gaitDistance: number;
@@ -35,6 +41,9 @@ export interface PlayerStepEvents {
   justLanded: boolean;
   landImpactSpeed: number;
   justRespawned: boolean;
+  /** Set when anti-bypass bounceback teleports the player out of a locked progression zone. */
+  bouncedFromZone: string | null;
+  bouncedRequiredBees: number | null;
   horizontalSpeed: number;
   distanceMoved: number;
 }
@@ -74,6 +83,7 @@ export function createInitialPlayerState(
     vz: 0,
     facingYaw: PLAYER_PHYSICS_CONFIG.defaultSpawn.facingYaw,
     grounded: true,
+    cannonBallistic: false,
     coyoteTimer: PLAYER_PHYSICS_CONFIG.coyoteDuration,
     jumpBufferTimer: 0,
     gaitDistance: 0,
@@ -124,10 +134,16 @@ function resolveStaticObstacles(
 
   for (let i = 0; i < totalCount; i++) {
     const isGate = i >= staticCount;
-    if (
-      isGate &&
-      beeCount >= PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount].requiredBees
-    ) continue;
+    if (isGate) {
+      const gatePiece = PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount];
+      // Stage 4: center energy barrier unlocks when bee threshold is met; stone pillars remain SOLID forever.
+      if (
+        gatePiece.pieceKind === 'barrier' &&
+        canAccessProgressionGate(gatePiece.requiredBees, beeCount)
+      ) {
+        continue;
+      }
+    }
     const box = isGate
       ? PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount]
       : WORLD_AABB_COLLIDERS[i];
@@ -178,12 +194,41 @@ export function respawnPlayer(
   state.vz = 0;
   state.facingYaw = PLAYER_PHYSICS_CONFIG.defaultSpawn.facingYaw;
   state.grounded = true;
+  state.cannonBallistic = false;
   state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
   state.jumpBufferTimer = 0;
 }
 
 /**
- * Launches the player from a cannon with an airborne velocity vector (1:1 Roblox stud scale).
+ * Teleports the player cleanly to a destination pad (e.g., Blue HQ / Red HQ teleporters),
+ * snapping vertically to the authoritative floor at the target elevation.
+ */
+export function teleportPlayer(
+  state: PlayerPhysicsState,
+  destX: number,
+  destY: number,
+  destZ: number,
+  facingYaw?: number,
+): void {
+  const clamped = clampToPlayableBounds(destX, destZ);
+  state.x = clamped.x;
+  state.z = clamped.z;
+  state.y = sampleFloorHeightAt(clamped.x, destY, clamped.z, PLAYER_PHYSICS_CONFIG.maxStepHeight);
+  state.vx = 0;
+  state.vy = 0;
+  state.vz = 0;
+  if (facingYaw !== undefined) {
+    state.facingYaw = facingYaw;
+  }
+  state.grounded = true;
+  state.cannonBallistic = false;
+  state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
+  state.jumpBufferTimer = 0;
+}
+
+/**
+ * Launches the player from a cannon with an exact parabolic velocity vector (1:1 Roblox stud scale).
+ * Sets `cannonBallistic = true` so passive horizontal air drag does not brake the arc mid-flight.
  */
 export function launchPlayerFromCannon(
   state: PlayerPhysicsState,
@@ -196,6 +241,7 @@ export function launchPlayerFromCannon(
   state.vy = vy;
   state.vz = vz;
   state.grounded = false;
+  state.cannonBallistic = true;
   state.coyoteTimer = 0;
   state.jumpBufferTimer = 0;
   state.facingYaw = Math.atan2(state.vx, state.vz);
@@ -221,6 +267,8 @@ export function stepPlayerPhysics(
     justLanded: false,
     landImpactSpeed: 0,
     justRespawned: false,
+    bouncedFromZone: null,
+    bouncedRequiredBees: null,
     horizontalSpeed: 0,
     distanceMoved: 0,
   };
@@ -238,6 +286,7 @@ export function stepPlayerPhysics(
   // 1. Update coyote & jump buffer timers
   if (state.grounded) {
     state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
+    state.cannonBallistic = false;
   } else {
     state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
   }
@@ -248,39 +297,46 @@ export function stepPlayerPhysics(
     state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
   }
 
-  // 2. Horizontal camera-relative acceleration (preserves airborne cannon momentum when no wish input)
+  // 2. Horizontal camera-relative acceleration (preserves exact parabolic velocity during cannon arcs)
   const wish = computeCameraRelativeWishDir(
     input.forward,
     input.right,
     input.cameraYaw,
   );
   const hasWish = wish.x !== 0 || wish.z !== 0;
-  const targetVx = wish.x * PLAYER_PHYSICS_CONFIG.moveSpeed;
-  const targetVz = wish.z * PLAYER_PHYSICS_CONFIG.moveSpeed;
-  const accel = state.grounded
-    ? PLAYER_PHYSICS_CONFIG.groundAccel
-    : hasWish
-      ? PLAYER_PHYSICS_CONFIG.airAccel
-      : 0.75;
-  const blend = 1 - Math.exp(-accel * dt);
-  state.vx += (targetVx - state.vx) * blend;
-  state.vz += (targetVz - state.vz) * blend;
+  if (hasWish && state.cannonBallistic) {
+    state.cannonBallistic = false;
+  }
 
-  if (Math.hypot(state.vx, state.vz) < 0.08 && !hasWish) {
-    state.vx = 0;
-    state.vz = 0;
+  if (!state.cannonBallistic) {
+    const targetVx = wish.x * PLAYER_PHYSICS_CONFIG.moveSpeed;
+    const targetVz = wish.z * PLAYER_PHYSICS_CONFIG.moveSpeed;
+    const accel = state.grounded
+      ? PLAYER_PHYSICS_CONFIG.groundAccel
+      : hasWish
+        ? PLAYER_PHYSICS_CONFIG.airAccel
+        : 0.75;
+    const blend = 1 - Math.exp(-accel * dt);
+    state.vx += (targetVx - state.vx) * blend;
+    state.vz += (targetVz - state.vz) * blend;
+
+    if (Math.hypot(state.vx, state.vz) < 0.08 && !hasWish) {
+      state.vx = 0;
+      state.vz = 0;
+    }
   }
 
   // 3. Execute jump if buffered and within coyote window
   if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
     state.vy = PLAYER_PHYSICS_CONFIG.jumpVelocity;
     state.grounded = false;
+    state.cannonBallistic = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
     events.justJumped = true;
   }
 
-  if (!input.jumpHeld && state.vy > 12.0 && state.vy < 52.0) {
+  if (!state.cannonBallistic && !input.jumpHeld && state.vy > 12.0 && state.vy < 52.0) {
     state.vy *= PLAYER_PHYSICS_CONFIG.jumpCutMultiplier;
   }
 
@@ -354,6 +410,7 @@ export function stepPlayerPhysics(
     state.y = groundY;
     state.vy = 0;
     state.grounded = true;
+    state.cannonBallistic = false;
   } else if (state.y <= groundY) {
     if (!wasGrounded && state.vy < -8.0) {
       events.justLanded = true;
@@ -362,6 +419,7 @@ export function stepPlayerPhysics(
     state.y = groundY;
     state.vy = 0;
     state.grounded = true;
+    state.cannonBallistic = false;
   } else {
     state.grounded = false;
   }
@@ -369,6 +427,16 @@ export function stepPlayerPhysics(
   if (state.y < PLAYER_PHYSICS_CONFIG.fallRespawnY) {
     respawnPlayer(state, spawnX, spawnZ);
     events.justRespawned = true;
+    return events;
+  }
+
+  // 5b. Anti-bypass bounceback: entering a locked progression zone without enough bees bounces to spawn
+  const violation = findLockedZoneViolation(state.x, state.y, state.z, beeCount);
+  if (violation) {
+    respawnPlayer(state, spawnX, spawnZ);
+    events.justRespawned = true;
+    events.bouncedFromZone = violation.zoneName;
+    events.bouncedRequiredBees = violation.requiredBees;
     return events;
   }
 

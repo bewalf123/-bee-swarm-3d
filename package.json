@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:game": "tsx --test src/data/worldReferenceLoader.test.ts src/data/fieldCatalog.test.ts src/game/core/engine.test.ts src/game/player/followCamera.test.ts src/game/player/playerPhysics.test.ts src/game/world/flowerFieldSystem.test.ts src/game/world/progressionGateAccess.test.ts src/game/world/worldTerrain.test.ts"
+    "test:game": "tsx --test src/data/worldReferenceLoader.test.ts src/data/fieldCatalog.test.ts src/game/core/engine.test.ts src/game/player/followCamera.test.ts src/game/player/playerPhysics.test.ts src/game/world/flowerFieldSystem.test.ts src/game/world/progressionGateAccess.test.ts src/game/world/worldTerrain.test.ts src/game/world/worldTransport.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
