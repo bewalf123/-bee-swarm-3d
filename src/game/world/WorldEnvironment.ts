@@ -26,6 +26,15 @@ import {
   AnimatedBeeEntry,
   buildAllUpperZonesAndGates,
 } from './worldLandmarksUpper';
+import {
+  FlowerFieldSystem,
+  type FlowerAreaHarvestResult,
+  type TotalFlowerSystemStats,
+} from './FlowerFieldSystem';
+import {
+  FlowerFieldRenderer,
+  type FlowerRendererMetrics,
+} from './FlowerFieldRenderer';
 
 interface BubbleParticle {
   mesh: THREE.Mesh;
@@ -77,6 +86,8 @@ export class WorldEnvironment {
   private claimedHiveIndex: number | null = null;
   private unclaimedHexTexture: THREE.CanvasTexture | null = null;
   private claimedHexTexture: THREE.CanvasTexture | null = null;
+  private readonly flowerFieldSystem: FlowerFieldSystem;
+  private readonly flowerFieldRenderer: FlowerFieldRenderer;
 
   constructor(
     scene: THREE.Scene,
@@ -147,7 +158,13 @@ export class WorldEnvironment {
     this.buildSixHiveRow(castShadow);
 
     // 7. All 18 calibrated overworld flower fields (17 regular + enclosed Ant Field) & oversized props
+    this.flowerFieldSystem = new FlowerFieldSystem();
     this.buildAllOverworldFields(maxAnisotropy, castShadow);
+    this.flowerFieldRenderer = new FlowerFieldRenderer(
+      scene,
+      this.flowerFieldSystem,
+      maxAnisotropy,
+    );
 
     // 8. Re-aligned Starter Zone landmarks (Noob Shop + Star Hall, Blue HQ @ Y=0, Mother Bear Tent,
     //    Basic Egg Shop, Slingshot, King Beetle Door, Brown Bear + Wealth Clock + Commando Chick,
@@ -817,6 +834,12 @@ export class WorldEnvironment {
       chiliGeo,
     );
 
+    const liveFieldSoilMat = new THREE.MeshStandardMaterial({
+      color: 0x24651c,
+      roughness: 0.92,
+    });
+    this.bag.materials.push(liveFieldSoilMat);
+
     for (const plot of ALL_OVERWORLD_FIELDS) {
       const w = plot.maxX - plot.minX;
       const d = plot.maxZ - plot.minZ;
@@ -843,43 +866,55 @@ export class WorldEnvironment {
         continue;
       }
 
-      const fieldTex = createFieldGridTexture(
-        accentHex,
-        maxAnisotropy,
-        repX,
-        repY,
-        secondaryHex,
-      );
-      this.bag.textures.push(fieldTex);
-      const bedMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: fieldTex,
-        roughness: 0.85,
-      });
-      this.bag.materials.push(bedMat);
-
-      if (plot.shape === 'circle') {
-        const r = plot.radius ?? w * 0.5;
-        const bedGeo = new THREE.CylinderGeometry(r, r, 0.2, 24);
-        const barkRingGeo = new THREE.TorusGeometry(r + 1.8, 2.2, 8, 20);
-        barkRingGeo.rotateX(Math.PI / 2);
-        this.bag.geometries.push(bedGeo, barkRingGeo);
-        const bed = new THREE.Mesh(bedGeo, bedMat);
-        bed.position.set(cx, plot.elevation + 0.1, cz);
+      if (this.flowerFieldSystem.getField(plot.id)) {
+        // Stage 2 (Task 2.3): live instanced flower tiles populate this Starter Meadow field
+        // (full top at elevation + 0.30, depleted top at elevation + 0.06); place a recessed
+        // soil bed (top at elevation + 0.04) beneath the tiles with zero z-fighting.
+        const bedGeo = new THREE.BoxGeometry(w, 0.04, d);
+        this.bag.geometries.push(bedGeo);
+        const bed = new THREE.Mesh(bedGeo, liveFieldSoilMat);
+        bed.position.set(cx, plot.elevation + 0.02, cz);
         bed.receiveShadow = true;
-        const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
-        barkRing.position.set(cx, plot.elevation + 1.1, cz);
-        barkRing.scale.set(1, 0.85, 1);
-        this.root.add(bed, barkRing);
-        continue;
-      }
+        this.root.add(bed);
+      } else {
+        const fieldTex = createFieldGridTexture(
+          accentHex,
+          maxAnisotropy,
+          repX,
+          repY,
+          secondaryHex,
+        );
+        this.bag.textures.push(fieldTex);
+        const bedMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: fieldTex,
+          roughness: 0.85,
+        });
+        this.bag.materials.push(bedMat);
 
-      const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
-      this.bag.geometries.push(bedGeo);
-      const bed = new THREE.Mesh(bedGeo, bedMat);
-      bed.position.set(cx, plot.elevation + 0.08, cz);
-      bed.receiveShadow = true;
-      this.root.add(bed);
+        if (plot.shape === 'circle') {
+          const r = plot.radius ?? w * 0.5;
+          const bedGeo = new THREE.CylinderGeometry(r, r, 0.2, 24);
+          const barkRingGeo = new THREE.TorusGeometry(r + 1.8, 2.2, 8, 20);
+          barkRingGeo.rotateX(Math.PI / 2);
+          this.bag.geometries.push(bedGeo, barkRingGeo);
+          const bed = new THREE.Mesh(bedGeo, bedMat);
+          bed.position.set(cx, plot.elevation + 0.1, cz);
+          bed.receiveShadow = true;
+          const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
+          barkRing.position.set(cx, plot.elevation + 1.1, cz);
+          barkRing.scale.set(1, 0.85, 1);
+          this.root.add(bed, barkRing);
+          continue;
+        }
+
+        const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
+        this.bag.geometries.push(bedGeo);
+        const bed = new THREE.Mesh(bedGeo, bedMat);
+        bed.position.set(cx, plot.elevation + 0.08, cz);
+        bed.receiveShadow = true;
+        this.root.add(bed);
+      }
 
       // Iconic oversized blocky field landmarks matching the 4K panorama & top-down map
       if (plot.theme === 'dandelion') {
@@ -1720,9 +1755,41 @@ export class WorldEnvironment {
     const compFlap = Math.sin(elapsed * 26) * 0.52;
     this.companionBee.leftWing.rotation.z = -compFlap;
     this.companionBee.rightWing.rotation.z = compFlap;
+
+    this.flowerFieldSystem.step(dt);
+    this.flowerFieldRenderer.syncDirty();
+  }
+
+  public harvestFlowersAt(
+    worldX: number,
+    worldZ: number,
+    radiusWu: number,
+    harvestPower: number,
+    worldY?: number,
+  ): FlowerAreaHarvestResult {
+    return this.flowerFieldSystem.harvestArea(
+      worldX,
+      worldZ,
+      radiusWu,
+      harvestPower,
+      worldY,
+    );
+  }
+
+  public getFlowerSystemStats(): TotalFlowerSystemStats {
+    return this.flowerFieldSystem.getTotalStats();
+  }
+
+  public getFlowerRendererMetrics(): FlowerRendererMetrics {
+    return this.flowerFieldRenderer.getMetrics();
+  }
+
+  public getFlowerFieldSystem(): FlowerFieldSystem {
+    return this.flowerFieldSystem;
   }
 
   public dispose(scene: THREE.Scene): void {
+    this.flowerFieldRenderer.dispose(scene);
     scene.remove(this.root);
     this.bag.geometries.forEach((g) => g.dispose());
     this.bag.materials.forEach((m) => m.dispose());

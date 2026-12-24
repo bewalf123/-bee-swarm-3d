@@ -46,13 +46,14 @@ For the full forensic audit of what was recovered vs. what could not be recovere
 ---
 
 ## T-003 — Stage 2: Flower Fields and Environment (Tasks 2.1–2.3)
-- **Status:** READY — owner authorized execution on 2026-12-24.
+- **Status:** IN_REVIEW — owner authorized execution on 2026-12-24; implemented on `agent/T-003-stage-2-fields-implementation` and awaiting independent review & guarded auto-merge.
 - **Goal:** Reconcile the 23-field catalog and gate metadata, implement the individual flower tile system, and populate the five Starter Meadow fields with interactive flowers.
 - **Full specification:** [`docs/T-003_STAGE_2_SPEC.md`](docs/T-003_STAGE_2_SPEC.md).
 - **Scope:** Original roadmap tasks 2.1–2.3 only. Preserve existing source, map coordinates, engine and functioning systems.
 - **Out of scope:** Original task 2.4 and all later gameplay systems.
-- **Implementation branch:** `agent/T-003-stage-2-fields-implementation` (create from latest main after task-specification PR is merged).
-- **Status of implementation:** Not started; this PR establishes the approved task definition only.
+- **Implementation branch:** `agent/T-003-stage-2-fields-implementation` (from `main` `8f93b9e`).
+- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/7
+- **Evidence:** 39/39 TS unit tests, `npm run lint` (0 errors), `npm run build` (PASS), 46/46 Python orchestration tests, complete secret scan (0 findings / 0 skipped), desktop (`1440×900`) & mobile (`390×844`) visual + live harvest/regrowth verification (`3,406` instanced flower tiles across `15` draw calls), and Node `step()` microbenchmark.
 
 ## T-004 through T-009 — Unrecovered Task Specifications
 - **Status:** BLOCKED — original specifications not found; do not invent or start them.
@@ -78,13 +79,13 @@ For the full forensic audit of what was recovered vs. what could not be recovere
 - **1.4** (`COMPLETED`): Third-person Follow Camera: exponentially damped follow, drag/keyboard orbit, scroll zoom, analytic ray-AABB wall pull-in & terrain cliff collision avoidance
 - **1.5** (`COMPLETED`): Starting Area & Modern BSS HUD: Spawn terrace, claimable Six-Hive Row (persisted to `localStorage`), interactive landmarks (Black Bear, Noob Shop, Honey Dispenser, Red Cannon, Ticket Tent, Leaderboard, 5/10-Bee Gates), top-center Honey/Pollen bars & cool-blue side drawer
 
-### Stage 2 — Flower Fields and Environment (`NOT STARTED`)
-- **2.1** (`NOT STARTED`): Research & build data tables for all 23 documented fields (standard, hub, challenge, special) & unlock gates
-- **2.2** (`NOT STARTED`): Individual flower system (red/blue/white models, sizes, pollen health, instanced rendering & regeneration)
-- **2.3** (`NOT STARTED`): Starter meadow fields placement (Sunflower, Dandelion, Mushroom, Blue Flower, Clover) & boundaries
+### Stage 2 — Flower Fields and Environment (`IN PROGRESS` — Tasks 2.1–2.3 `IN REVIEW` on PR #7)
+- **2.1** (`IN REVIEW` — PR #7): Research & build data tables for all 23 documented fields (standard, hub, challenge, special) & unlock gates
+- **2.2** (`IN REVIEW` — PR #7): Individual flower system (red/blue/white models, sizes, pollen health, instanced rendering & regeneration)
+- **2.3** (`IN REVIEW` — PR #7): Starter meadow fields placement (Sunflower, Dandelion, Mushroom, Blue Flower, Clover) & boundaries
 - **2.4** (`NOT STARTED`): Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes
 
-> **Original Next Recommended Task (`docs/PROJECT_PROGRESS.md:100`):** Stage 2 — Tasks 2.1–2.3 (Build the complete 23-field data catalog & unlock gates, the instanced individual flower system with red/blue/white 3D models, size tiers, pollen health & timed regeneration, and populate the 5 Starter Meadow Fields with live interactive flowers).
+> **Original Next Recommended Task (`docs/PROJECT_PROGRESS.md:100`):** Stage 2 — Tasks 2.1–2.3 (currently `IN REVIEW` on PR #7; Task 2.4 remains `NOT STARTED` and out of scope for `T-003`).
 
 ### Stage 3 — Pollen Collection, Tools and Backpack (`NOT STARTED`)
 - **3.1** (`NOT STARTED`): Research & define data tables for all 19 collection tools and 12 backpacks

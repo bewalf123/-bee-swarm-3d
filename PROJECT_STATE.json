@@ -2,8 +2,8 @@
   "project_name": "Honeycomb Valley",
   "repository": "bewalf123/-bee-swarm-3d",
   "default_branch": "main",
-  "verified_main_commit": "1cc41f5aa043cbebbb28f21ebf1382cb7f4cbd02",
-  "project_status": "t003_specification_ready_pending_review",
+  "verified_main_commit": "8f93b9ebb8b381d2f4dceb926e485ad2445487ed",
+  "project_status": "t003_stage2_fields_in_review",
   "autonomy": "autonomous_task_execution_release_requires_owner_approval",
   "current_task": "T-003",
   "completed_tasks": [
@@ -11,7 +11,6 @@
     "T-002"
   ],
   "unrecovered_task_ids": [
-    "T-003",
     "T-004",
     "T-005",
     "T-006",
@@ -20,7 +19,7 @@
     "T-009"
   ],
   "recovered_original_plans": [
-    "docs/PROJECT_PROGRESS.md (Stages 1-9, Tasks 1.1-9.5; Stage 1 COMPLETED, Stages 2-9 NOT STARTED)",
+    "docs/PROJECT_PROGRESS.md (Stages 1-9, Tasks 1.1-9.5; Stage 1 COMPLETED, Stage 2 Tasks 2.1-2.3 IN REVIEW on PR #7, Task 2.4 & Stages 3-9 NOT STARTED)",
     "orchestration/README.md (Milestones M0-M4; M0 COMPLETED via T-002, M1-M4 NOT STARTED)",
     "docs/MAP_ACCURACY_AUDIT.md (4-Phase 3D Map Reconstruction Plan)"
   ],
@@ -34,7 +33,7 @@
     "Do not merge or release without explicit owner approval.",
     "Never commit credentials or secrets."
   ],
-  "next_action": "Merge the T-003 specification after independent review; then execute original tasks 2.1-2.3 on an isolated implementation branch using guarded CI and independent review.",
+  "next_action": "Independent review of PR #7 (agent/T-003-stage-2-fields-implementation) at its exact head commit SHA; guarded GitHub Actions workflow merges only after CI and non-author approval pass. Do not deploy, release, or start Task 2.4.",
   "not_started_tasks": [
     "T-004",
     "T-005",
