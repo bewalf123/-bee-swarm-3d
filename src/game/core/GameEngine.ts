@@ -32,9 +32,10 @@ import { SaveManager } from '../save/SaveManager';
 import { SaveData } from '../save/saveSchema';
 import {
   LAUNCHER_ACCESS_RULES,
+  type LauncherAccessRule,
   type LauncherKind,
   canAccessProgressionGate,
-  canUseLauncher,
+  evaluateLauncherAccess,
 } from '../world/progressionGateAccess';
 
 export type GameLifecycleState = 'title' | 'playing' | 'paused';
@@ -142,15 +143,18 @@ export class GameEngine {
 
   private resizeObserver: ResizeObserver | null = null;
   private readonly verificationCamMode: 'hive' | 'topdown' | null = null;
+  private readonly launcherAccessRules: Readonly<Record<LauncherKind, LauncherAccessRule>>;
 
   constructor(
     container: HTMLElement,
     initialState: GameLifecycleState,
     callbacks: GameEngineCallbacks,
+    launcherAccessRules: Readonly<Record<LauncherKind, LauncherAccessRule>> = LAUNCHER_ACCESS_RULES,
   ) {
     this.container = container;
     this.callbacks = callbacks;
     this.gameState = initialState;
+    this.launcherAccessRules = launcherAccessRules;
 
     if (typeof window !== 'undefined') {
       const camParam = new URLSearchParams(window.location.search).get('cam');
@@ -485,18 +489,26 @@ export class GameEngine {
       landmark.kind === 'yellow_cannon' ||
       landmark.kind === 'slingshot'
     ) {
-      const rule = LAUNCHER_ACCESS_RULES[landmark.kind];
-      const currentBeeCount = save.hive.bees.length;
-      const unlocked = canUseLauncher(landmark.kind, currentBeeCount);
+      const rule = this.launcherAccessRules[landmark.kind];
+      // SaveData v1 does not yet store a discovered-bee-types ledger; pass savedHiveBeeCount
+      // explicitly so evaluateLauncherAccess flags provisional approximation mode.
+      const evaluation = evaluateLauncherAccess(
+        landmark.kind,
+        { savedHiveBeeCount: save.hive.bees.length },
+        this.launcherAccessRules,
+      );
+      const actionText = evaluation.allowed
+        ? landmark.kind === 'slingshot'
+          ? `Launch ${rule.title}`
+          : `Fire ${rule.title}`
+        : evaluation.isProvisionalApproximation
+          ? `${rule.title} — Locked (${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Bees · provisional for ${evaluation.requiredDiscoveredBeeTypes} Bee Types)`
+          : `${rule.title} — Locked (${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Discovered Bee Types)`;
       return {
         landmarkId: landmark.id,
         kind: landmark.kind,
         title: rule.title,
-        actionText: unlocked
-          ? landmark.kind === 'slingshot'
-            ? `Launch ${rule.title}`
-            : `Fire ${rule.title}`
-          : `${rule.title} — Locked (${currentBeeCount}/${rule.requiredBees} Bees)`,
+        actionText,
       };
     }
     if (landmark.kind === 'ticket_tent') {
@@ -616,13 +628,22 @@ export class GameEngine {
       landmark.kind === 'slingshot'
     ) {
       const kind: LauncherKind = landmark.kind;
-      const rule = LAUNCHER_ACCESS_RULES[kind];
-      const currentBeeCount = save.hive.bees.length;
-      if (!canUseLauncher(kind, currentBeeCount)) {
+      const rule = this.launcherAccessRules[kind];
+      // SaveData v1 tracks saved hive bees rather than discovered bee types; evaluateLauncherAccess
+      // applies savedHiveBeeCount strictly as a documented provisional approximation.
+      const evaluation = evaluateLauncherAccess(
+        kind,
+        { savedHiveBeeCount: save.hive.bees.length },
+        this.launcherAccessRules,
+      );
+      if (!evaluation.allowed) {
         this.audio.playUiClick(0.85);
+        const req = evaluation.requiredDiscoveredBeeTypes;
         notice = {
           title: `${rule.title} — Locked`,
-          body: `Requires ${rule.requiredBees} Bees in your Hive to launch toward ${rule.destinationLabel}. Current: ${currentBeeCount}/${rule.requiredBees}.`,
+          body: evaluation.isProvisionalApproximation
+            ? `Requires ${req} Discovered Bee Types to launch toward ${rule.destinationLabel}. Provisional check uses Saved Hive Bees until bee-type discovery tracking is added (${evaluation.currentCount}/${req}).`
+            : `Requires ${req} Discovered Bee Types to launch toward ${rule.destinationLabel}. Current: ${evaluation.currentCount}/${req}.`,
         };
       } else {
         launchPlayerFromCannon(
@@ -637,7 +658,9 @@ export class GameEngine {
             kind === 'slingshot'
               ? `${rule.title} Launched!`
               : `${rule.title} Fired!`,
-          body: `Launching toward ${rule.destinationLabel}!`,
+          body: evaluation.isProvisionalApproximation
+            ? `Launching toward ${rule.destinationLabel}! (Provisional check: ${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Saved Hive Bees for ${evaluation.requiredDiscoveredBeeTypes} Discovered Bee Types.)`
+            : `Launching toward ${rule.destinationLabel}!`,
         };
       }
     } else if (landmark.kind === 'pro_shop' || landmark.kind === 'mountain_top_shop') {

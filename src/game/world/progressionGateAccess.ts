@@ -15,10 +15,47 @@ export type LauncherKind =
   | 'blue_cannon'
   | 'red_cannon';
 
+/**
+ * Reference-game requirement metric for a launcher:
+ * - 'none': Starter transport with no established bee-count or discovered-type requirement.
+ * - 'discovered_bee_types': Bee Swarm Simulator gates cannons on distinct discovered bee types.
+ */
+export type LauncherRequirementMetric = 'none' | 'discovered_bee_types';
+
+/**
+ * Runtime evaluation basis applied when checking launcher access:
+ * - 'unrestricted': No requirement configured (Slingshot starter transport).
+ * - 'discovered_bee_types': Evaluated directly against a true discovered-bee-types count.
+ * - 'provisional_saved_hive_bee_count': Documented provisional approximation using saved hive
+ *   bee count because SaveData v1 does not yet store a discovered-bee-types ledger.
+ */
+export type LauncherEnforcementBasis =
+  | 'unrestricted'
+  | 'discovered_bee_types'
+  | 'provisional_saved_hive_bee_count';
+
+export interface LauncherProgressionSnapshot {
+  /**
+   * Current saved hive bee count (`save.hive.bees.length`). Used ONLY as a documented
+   * provisional approximation when `discoveredBeeTypesCount` is unavailable.
+   */
+  readonly savedHiveBeeCount: number;
+  /**
+   * Authoritative count of distinct discovered bee types once tracked by the save system.
+   * Omit or pass `null` when unavailable so the evaluator explicitly reports provisional mode.
+   */
+  readonly discoveredBeeTypesCount?: number | null;
+}
+
 export interface LauncherAccessRule {
   readonly kind: LauncherKind;
   readonly title: string;
-  readonly requiredBees: number;
+  readonly requirementMetric: LauncherRequirementMetric;
+  /**
+   * Researched Bee Swarm Simulator requirement in distinct discovered bee types,
+   * or `null` when no requirement is established (Slingshot starter transport).
+   */
+  readonly requiredDiscoveredBeeTypes: number | null;
   readonly destinationLabel: string;
   readonly velocity: {
     readonly vx: number;
@@ -27,42 +64,122 @@ export interface LauncherAccessRule {
   };
 }
 
+export type LauncherRequirementOverrides = Partial<
+  Record<LauncherKind, number | null>
+>;
+
+export interface LauncherAccessEvaluation {
+  readonly kind: LauncherKind;
+  readonly allowed: boolean;
+  readonly requirementMetric: LauncherRequirementMetric;
+  readonly requiredDiscoveredBeeTypes: number | null;
+  readonly currentCount: number;
+  readonly enforcementBasis: LauncherEnforcementBasis;
+  readonly isProvisionalApproximation: boolean;
+}
+
 /**
- * Owner-approved launcher progression rules derived from host/destination zones
- * in docs/MAP_REFERENCE_DATABASE.md using the existing saved hive bee count.
- * Yellow Cannon and Blue Cannon launch away from Mountain Top so Gate 25 (25 Bees)
- * cannot be bypassed from lower zones.
+ * Researched Bee Swarm Simulator launcher requirements and destinations:
+ * - Slingshot: Starter transport; no bee-count requirement established (`null`).
+ * - Yellow Cannon: 12 discovered bee types -> central / upper mountain & glider routes.
+ * - Blue Cannon: 16 discovered bee types -> Clover Field.
+ * - Red Cannon: 25 discovered bee types -> mid-mountain & glider routes.
+ *
+ * Important distinction:
+ * The reference game checks distinct discovered bee types, whereas Honeycomb Valley's
+ * SaveData v1 currently tracks only saved hive bees (`save.hive.bees`). Until a
+ * discovered-bee-types ledger is added in a future stage, `evaluateLauncherAccess`
+ * uses `savedHiveBeeCount` ONLY as an explicit, documented provisional approximation
+ * (`enforcementBasis: 'provisional_saved_hive_bee_count'`).
+ *
+ * Requirement values remain configurable via `createLauncherAccessRules(overrides)`.
  */
-export const LAUNCHER_ACCESS_RULES: Readonly<Record<LauncherKind, LauncherAccessRule>> = {
+export const DEFAULT_LAUNCHER_ACCESS_RULES: Readonly<
+  Record<LauncherKind, LauncherAccessRule>
+> = {
   slingshot: {
     kind: 'slingshot',
     title: 'Slingshot',
-    requiredBees: 5,
-    destinationLabel: '5-Bee Terrace',
-    velocity: { vx: -4.0, vy: 18.0, vz: -18.0 },
+    requirementMetric: 'none',
+    requiredDiscoveredBeeTypes: null,
+    destinationLabel: 'Starter Meadow / Mid-Map Launch',
+    velocity: { vx: -14.0, vy: 15.5, vz: -6.0 },
   },
   yellow_cannon: {
     kind: 'yellow_cannon',
     title: 'Yellow Cannon',
-    requiredBees: 10,
-    destinationLabel: 'Starter Spawn Pad',
-    velocity: { vx: -24.0, vy: 14.0, vz: 22.0 },
+    requirementMetric: 'discovered_bee_types',
+    requiredDiscoveredBeeTypes: 12,
+    destinationLabel: 'Central / Upper Mountain & Glider Routes',
+    velocity: { vx: -42.0, vy: 22.0, vz: 6.0 },
   },
   blue_cannon: {
     kind: 'blue_cannon',
     title: 'Blue Cannon',
-    requiredBees: 15,
-    destinationLabel: 'Starter Clover Field',
-    velocity: { vx: 28.0, vy: 16.0, vz: 14.0 },
+    requirementMetric: 'discovered_bee_types',
+    requiredDiscoveredBeeTypes: 16,
+    destinationLabel: 'Clover Field',
+    velocity: { vx: 76.0, vy: 26.5, vz: 30.0 },
   },
   red_cannon: {
     kind: 'red_cannon',
     title: 'Red Cannon',
-    requiredBees: 25,
-    destinationLabel: 'Mountain Top Field',
-    velocity: { vx: 14.5, vy: 25.0, vz: -24.5 },
+    requirementMetric: 'discovered_bee_types',
+    requiredDiscoveredBeeTypes: 25,
+    destinationLabel: 'Mid-Mountain & Glider Routes',
+    velocity: { vx: 24.0, vy: 34.0, vz: -52.0 },
   },
 } as const;
+
+export const LAUNCHER_ACCESS_RULES: Readonly<
+  Record<LauncherKind, LauncherAccessRule>
+> = DEFAULT_LAUNCHER_ACCESS_RULES;
+
+/**
+ * Builds a configured launcher-access ruleset with optional threshold overrides.
+ * Pass `null` to mark a launcher unrestricted, or a non-negative integer for a
+ * discovered-bee-type threshold. Invalid values throw a RangeError (fail closed).
+ */
+export function createLauncherAccessRules(
+  overrides: LauncherRequirementOverrides = {},
+): Readonly<Record<LauncherKind, LauncherAccessRule>> {
+  const kinds: readonly LauncherKind[] = [
+    'slingshot',
+    'yellow_cannon',
+    'blue_cannon',
+    'red_cannon',
+  ];
+  const configured = {} as Record<LauncherKind, LauncherAccessRule>;
+
+  for (const kind of kinds) {
+    const base = DEFAULT_LAUNCHER_ACCESS_RULES[kind];
+    if (!(kind in overrides) || overrides[kind] === undefined) {
+      configured[kind] = base;
+      continue;
+    }
+    const nextThreshold = overrides[kind];
+    if (nextThreshold === null) {
+      configured[kind] = {
+        ...base,
+        requirementMetric: 'none',
+        requiredDiscoveredBeeTypes: null,
+      };
+      continue;
+    }
+    if (!Number.isInteger(nextThreshold) || nextThreshold < 0) {
+      throw new RangeError(
+        `Invalid launcher threshold for ${kind}: expected null or a non-negative integer, received ${String(nextThreshold)}`,
+      );
+    }
+    configured[kind] = {
+      ...base,
+      requirementMetric: 'discovered_bee_types',
+      requiredDiscoveredBeeTypes: nextThreshold,
+    };
+  }
+
+  return configured;
+}
 
 /**
  * Logical gate access is based on the saved hive collection, never a UI flag.
@@ -81,16 +198,78 @@ export function canAccessProgressionGate(
 }
 
 /**
- * Logical launcher access delegates to the same saved hive bee-count gate policy.
+ * Evaluates launcher access against the configured researched discovered-bee-type rules.
+ * - Unrestricted launchers (Slingshot) always allow Starter transport without inventing a requirement.
+ * - When `discoveredBeeTypesCount` is supplied, checks that exact metric directly.
+ * - When `discoveredBeeTypesCount` is unavailable (`undefined` or `null`), falls back to
+ *   `savedHiveBeeCount` as a documented provisional approximation and flags
+ *   `isProvisionalApproximation: true`.
+ */
+export function evaluateLauncherAccess(
+  launcherKind: LauncherKind,
+  progress: LauncherProgressionSnapshot,
+  rules: Readonly<Record<LauncherKind, LauncherAccessRule>> = LAUNCHER_ACCESS_RULES,
+): LauncherAccessEvaluation {
+  const rule = rules[launcherKind];
+
+  if (
+    rule.requirementMetric === 'none' ||
+    rule.requiredDiscoveredBeeTypes === null
+  ) {
+    return {
+      kind: launcherKind,
+      allowed: true,
+      requirementMetric: 'none',
+      requiredDiscoveredBeeTypes: null,
+      currentCount: 0,
+      enforcementBasis: 'unrestricted',
+      isProvisionalApproximation: false,
+    };
+  }
+
+  const hasDiscoveredCount =
+    progress.discoveredBeeTypesCount !== undefined &&
+    progress.discoveredBeeTypesCount !== null;
+
+  if (hasDiscoveredCount) {
+    const discoveredCount = progress.discoveredBeeTypesCount as number;
+    return {
+      kind: launcherKind,
+      allowed: canAccessProgressionGate(
+        rule.requiredDiscoveredBeeTypes,
+        discoveredCount,
+      ),
+      requirementMetric: 'discovered_bee_types',
+      requiredDiscoveredBeeTypes: rule.requiredDiscoveredBeeTypes,
+      currentCount: discoveredCount,
+      enforcementBasis: 'discovered_bee_types',
+      isProvisionalApproximation: false,
+    };
+  }
+
+  return {
+    kind: launcherKind,
+    allowed: canAccessProgressionGate(
+      rule.requiredDiscoveredBeeTypes,
+      progress.savedHiveBeeCount,
+    ),
+    requirementMetric: 'discovered_bee_types',
+    requiredDiscoveredBeeTypes: rule.requiredDiscoveredBeeTypes,
+    currentCount: progress.savedHiveBeeCount,
+    enforcementBasis: 'provisional_saved_hive_bee_count',
+    isProvisionalApproximation: true,
+  };
+}
+
+/**
+ * Boolean convenience wrapper around `evaluateLauncherAccess`.
  */
 export function canUseLauncher(
   launcherKind: LauncherKind,
-  beeCount: number,
+  progress: LauncherProgressionSnapshot,
+  rules: Readonly<Record<LauncherKind, LauncherAccessRule>> = LAUNCHER_ACCESS_RULES,
 ): boolean {
-  return canAccessProgressionGate(
-    LAUNCHER_ACCESS_RULES[launcherKind].requiredBees,
-    beeCount,
-  );
+  return evaluateLauncherAccess(launcherKind, progress, rules).allowed;
 }
 
 /**
@@ -269,8 +448,9 @@ export const PROGRESSION_GATE_FLANK_COLLIDERS: readonly AabbCollider[] = [
     blocksCamera: true,
   },
 
-  // Gate 35 (Y=0.0, Z=18.6): seal open flat ground West/East of Windy Gate and South/East
-  // approach to Coconut Terrace while preserving Ticket Tent (Z=12.2) and Red Cannon (Z=6.4).
+  // Gate 35 (Y=0.0, Z=18.6): seal open flat ground West/East of Windy Gate, aerial
+  // airspace behind Ticket Tent (Z=21.6..22.8), and East border of Coconut Terrace while
+  // preserving Ticket Tent (Z=12.2) and Red Cannon (Z=6.4).
   {
     id: 'gate_35_bee_flank_west',
     minX: -57.6,
@@ -278,7 +458,7 @@ export const PROGRESSION_GATE_FLANK_COLLIDERS: readonly AabbCollider[] = [
     minZ: 17.8,
     maxZ: 19.4,
     minY: 0.0,
-    maxY: 8.0,
+    maxY: 26.0,
     blocksCamera: false,
   },
   {
@@ -288,27 +468,27 @@ export const PROGRESSION_GATE_FLANK_COLLIDERS: readonly AabbCollider[] = [
     minZ: 17.8,
     maxZ: 19.4,
     minY: 0.0,
-    maxY: 7.5,
+    maxY: 26.0,
     blocksCamera: false,
   },
   {
     id: 'gate_35_bee_flank_east_b',
-    minX: -19.0,
+    minX: -28.0,
     maxX: -15.4,
-    minZ: 21.4,
+    minZ: 17.0,
     maxZ: 22.8,
     minY: 0.0,
-    maxY: 7.5,
+    maxY: 26.0,
     blocksCamera: false,
   },
   {
     id: 'gate_35_bee_border_east',
     minX: -16.2,
     maxX: -15.4,
-    minZ: 21.4,
+    minZ: 21.6,
     maxZ: 67.2,
     minY: 0.0,
-    maxY: 7.5,
+    maxY: 26.0,
     blocksCamera: false,
   },
 ] as const;

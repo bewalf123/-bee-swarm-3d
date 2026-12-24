@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog.ts';
 import {
+  DEFAULT_LAUNCHER_ACCESS_RULES,
   LAUNCHER_ACCESS_RULES,
   PROGRESSION_GATE_BARRIER_COLLIDERS,
   PROGRESSION_GATE_FLANK_COLLIDERS,
@@ -11,6 +12,8 @@ import {
   PROGRESSION_GATE_UNLOCKABLE_BARRIERS,
   canAccessProgressionGate,
   canUseLauncher,
+  createLauncherAccessRules,
+  evaluateLauncherAccess,
   type LauncherKind,
 } from './progressionGateAccess.ts';
 import { WORLD_AABB_COLLIDERS } from './worldTerrain.ts';
@@ -106,21 +109,114 @@ test('permanent pillars and unlockable central barriers are cleanly separated wi
   }
 });
 
-test('all four launchers enforce owner-approved bee-count progression rules', () => {
-  const expected: Record<LauncherKind, number> = {
-    slingshot: 5,
-    yellow_cannon: 10,
-    blue_cannon: 15,
+test('all four launchers enforce researched BSS discovered-bee-type rules without inventing a Slingshot requirement', () => {
+  // Slingshot is starter transport with no established bee-count requirement
+  const slingshotRule = LAUNCHER_ACCESS_RULES.slingshot;
+  assert.equal(slingshotRule.requirementMetric, 'none');
+  assert.equal(slingshotRule.requiredDiscoveredBeeTypes, null);
+
+  const slingshotEval = evaluateLauncherAccess('slingshot', {
+    savedHiveBeeCount: 0,
+  });
+  assert.equal(slingshotEval.allowed, true);
+  assert.equal(slingshotEval.enforcementBasis, 'unrestricted');
+  assert.equal(slingshotEval.isProvisionalApproximation, false);
+  assert.equal(canUseLauncher('slingshot', { savedHiveBeeCount: 0 }), true);
+
+  // Cannons use researched discovered-bee-type thresholds (12 / 16 / 25)
+  const gatedExpected: Record<Exclude<LauncherKind, 'slingshot'>, number> = {
+    yellow_cannon: 12,
+    blue_cannon: 16,
     red_cannon: 25,
   };
-  for (const [kind, req] of Object.entries(expected) as [LauncherKind, number][]) {
-    assert.equal(LAUNCHER_ACCESS_RULES[kind].requiredBees, req);
-    assert.equal(canUseLauncher(kind, 0), false);
-    assert.equal(canUseLauncher(kind, req - 1), false);
-    assert.equal(canUseLauncher(kind, req), true);
-    assert.equal(canUseLauncher(kind, req + 1), true);
-    assert.equal(canUseLauncher(kind, Number.NaN), false);
+
+  for (const [kind, req] of Object.entries(gatedExpected) as [
+    Exclude<LauncherKind, 'slingshot'>,
+    number,
+  ][]) {
+    const rule = LAUNCHER_ACCESS_RULES[kind];
+    assert.equal(rule.requirementMetric, 'discovered_bee_types');
+    assert.equal(rule.requiredDiscoveredBeeTypes, req);
+
+    // 1. Authoritative discovered bee types count takes precedence and does NOT conflate with hive count
+    const discoveredBelowWithLargeHive = evaluateLauncherAccess(kind, {
+      savedHiveBeeCount: 50,
+      discoveredBeeTypesCount: req - 1,
+    });
+    assert.equal(discoveredBelowWithLargeHive.allowed, false);
+    assert.equal(discoveredBelowWithLargeHive.enforcementBasis, 'discovered_bee_types');
+    assert.equal(discoveredBelowWithLargeHive.isProvisionalApproximation, false);
+    assert.equal(discoveredBelowWithLargeHive.currentCount, req - 1);
+
+    const discoveredAtThreshold = evaluateLauncherAccess(kind, {
+      savedHiveBeeCount: 1,
+      discoveredBeeTypesCount: req,
+    });
+    assert.equal(discoveredAtThreshold.allowed, true);
+    assert.equal(discoveredAtThreshold.enforcementBasis, 'discovered_bee_types');
+    assert.equal(discoveredAtThreshold.isProvisionalApproximation, false);
+
+    // 2. When discoveredBeeTypesCount is unavailable (SaveData v1), savedHiveBeeCount is used
+    //    strictly as a documented provisional approximation
+    const provisionalBelow = evaluateLauncherAccess(kind, {
+      savedHiveBeeCount: req - 1,
+    });
+    assert.equal(provisionalBelow.allowed, false);
+    assert.equal(provisionalBelow.enforcementBasis, 'provisional_saved_hive_bee_count');
+    assert.equal(provisionalBelow.isProvisionalApproximation, true);
+    assert.equal(provisionalBelow.currentCount, req - 1);
+
+    const provisionalExact = evaluateLauncherAccess(kind, {
+      savedHiveBeeCount: req,
+      discoveredBeeTypesCount: null,
+    });
+    assert.equal(provisionalExact.allowed, true);
+    assert.equal(provisionalExact.enforcementBasis, 'provisional_saved_hive_bee_count');
+    assert.equal(provisionalExact.isProvisionalApproximation, true);
+
+    assert.equal(canUseLauncher(kind, { savedHiveBeeCount: 0 }), false);
+    assert.equal(canUseLauncher(kind, { savedHiveBeeCount: req + 1 }), true);
+    assert.equal(canUseLauncher(kind, { savedHiveBeeCount: Number.NaN }), false);
+    assert.equal(canUseLauncher(kind, { savedHiveBeeCount: -1 }), false);
+    assert.equal(
+      canUseLauncher(kind, { savedHiveBeeCount: 25, discoveredBeeTypesCount: Number.NaN }),
+      false,
+    );
   }
+});
+
+test('launcher requirements are configurable via createLauncherAccessRules without mutating defaults', () => {
+  const customRules = createLauncherAccessRules({
+    yellow_cannon: 14,
+    blue_cannon: 18,
+    red_cannon: 28,
+    slingshot: null,
+  });
+
+  assert.equal(customRules.yellow_cannon.requiredDiscoveredBeeTypes, 14);
+  assert.equal(customRules.blue_cannon.requiredDiscoveredBeeTypes, 18);
+  assert.equal(customRules.red_cannon.requiredDiscoveredBeeTypes, 28);
+  assert.equal(customRules.slingshot.requiredDiscoveredBeeTypes, null);
+
+  // Defaults remain unchanged
+  assert.equal(DEFAULT_LAUNCHER_ACCESS_RULES.yellow_cannon.requiredDiscoveredBeeTypes, 12);
+  assert.equal(DEFAULT_LAUNCHER_ACCESS_RULES.blue_cannon.requiredDiscoveredBeeTypes, 16);
+  assert.equal(DEFAULT_LAUNCHER_ACCESS_RULES.red_cannon.requiredDiscoveredBeeTypes, 25);
+
+  // Evaluator honors custom thresholds
+  assert.equal(
+    canUseLauncher('yellow_cannon', { savedHiveBeeCount: 12 }, customRules),
+    false,
+  );
+  assert.equal(
+    canUseLauncher('yellow_cannon', { savedHiveBeeCount: 14 }, customRules),
+    true,
+  );
+
+  // Invalid thresholds fail fast
+  assert.throws(() => createLauncherAccessRules({ yellow_cannon: -1 }), RangeError);
+  assert.throws(() => createLauncherAccessRules({ blue_cannon: 12.5 }), RangeError);
+  assert.throws(() => createLauncherAccessRules({ red_cannon: Number.NaN }), RangeError);
 });
 
 test('WorldEnvironment synchronizes visual gate barriers with bee count and preserves Stump circular bed + bark ring and Ant recessed bed', () => {

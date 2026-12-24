@@ -8,7 +8,19 @@ import {
   respawnPlayer,
   stepPlayerPhysics,
 } from './playerPhysics';
-import { HIVE_PAD_Z, sampleGroundHeight } from '../world/worldTerrain';
+import {
+  ALL_OVERWORLD_FIELDS,
+  HIVE_PAD_Z,
+  INTERACTIVE_LANDMARKS,
+  WORLD_TIERS,
+  getZoneNameAt,
+  isInsideFieldPlot,
+  sampleGroundHeight,
+} from '../world/worldTerrain';
+import {
+  LAUNCHER_ACCESS_RULES,
+  type LauncherKind,
+} from '../world/progressionGateAccess';
 import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog';
 
 test('camera-relative wish vector maps WASD cleanly and normalizes diagonals', () => {
@@ -379,45 +391,121 @@ test('locked gates cannot be bypassed by walking around ledges, stepping/jumping
   assert.ok(g35SouthEast.x > -16.0, `Gate 35 east Coconut Terrace jump bypass succeeded (x=${g35SouthEast.x})`);
 });
 
-test('Blue Cannon and Yellow Cannon trajectories cannot bypass Gate 25 onto Mountain Top even with mid-air steering', () => {
-  // Yellow Cannon at Science Bear terrace (64.5, 11.5, -53.8) — unlocked at 10 bees
-  // Blue Cannon at 15-Bee West Ridge (-32.8, 9.5, -47.0) — unlocked at 15 bees
-  const launchers = [
-    { name: 'yellow_cannon', start: { x: 64.5, y: 11.5, z: -53.8 }, vel: { vx: -24.0, vy: 14.0, vz: 22.0 }, bees: 10 },
-    { name: 'blue_cannon', start: { x: -32.8, y: 9.5, z: -47.0 }, vel: { vx: 28.0, vy: 16.0, vz: 14.0 }, bees: 15 },
-  ];
-  const steerDirs: [number, number, number][] = [
-    [0, 0, 0],
-    [1, 0, 0],
-    [1, 1, 0],
-    [1, -1, 0],
-    [1, 0, Math.PI / 2],
-    [1, 0, -Math.PI / 2],
+function requiredBeesAtPosition(x: number, y: number, z: number): number {
+  let maxReq = 0;
+  for (const field of ALL_OVERWORLD_FIELDS) {
+    if (isInsideFieldPlot(field, x, z) && Math.abs(y - field.elevation) <= 2.5) {
+      if (field.requiredBees > maxReq) maxReq = field.requiredBees;
+    }
+  }
+  for (const tier of WORLD_TIERS) {
+    if (
+      x >= tier.minX &&
+      x <= tier.maxX &&
+      z >= tier.minZ &&
+      z <= tier.maxZ &&
+      y >= tier.elevation - 0.6
+    ) {
+      if (tier.requiredBees > maxReq) maxReq = tier.requiredBees;
+    }
+  }
+  return maxReq;
+}
+
+test('all four launchers follow researched destinations and cannot bypass any progression-locked zone under steering or offsets', () => {
+  const launcherCases: readonly {
+    kind: LauncherKind;
+    activeBees: number;
+    expectedPassiveZone?: string;
+    minPassivePeakY?: number;
+  }[] = [
+    { kind: 'slingshot', activeBees: 0 },
+    { kind: 'yellow_cannon', activeBees: 12, minPassivePeakY: 17.5 },
+    { kind: 'blue_cannon', activeBees: 16, expectedPassiveZone: 'Clover Field' },
+    { kind: 'red_cannon', activeBees: 25, expectedPassiveZone: 'Spider Field', minPassivePeakY: 17.0 },
   ];
 
-  for (const launcher of launchers) {
-    for (const [forward, right, yaw] of steerDirs) {
-      const st = createInitialPlayerState(launcher.start.x, launcher.start.z);
-      st.y = launcher.start.y;
-      launchPlayerFromCannon(st, launcher.vel.vx, launcher.vel.vy, launcher.vel.vz);
-      for (let i = 0; i < 300; i++) {
-        stepPlayerPhysics(
-          st,
-          { forward, right, cameraYaw: yaw, jumpPressed: false, jumpHeld: false, respawnPressed: false },
-          1 / 60,
-          0,
-          0,
-          launcher.bees,
-        );
-        if (i > 5 && st.grounded) break;
+  const steerYaws: (number | null)[] = [null];
+  for (let i = 0; i < 16; i++) {
+    steerYaws.push((i / 16) * Math.PI * 2);
+  }
+
+  for (const launcherCase of launcherCases) {
+    const rule = LAUNCHER_ACCESS_RULES[launcherCase.kind];
+    const landmark = INTERACTIVE_LANDMARKS.find((l) => l.kind === launcherCase.kind);
+    assert.ok(landmark, `missing interactive landmark for ${launcherCase.kind}`);
+
+    const r = Math.max(0, landmark.radius - 0.1);
+    const offsets: [number, number][] = [
+      [0, 0],
+      [r, 0],
+      [-r, 0],
+      [0, r],
+      [0, -r],
+      [r * 0.7, r * 0.7],
+      [-r * 0.7, r * 0.7],
+      [r * 0.7, -r * 0.7],
+      [-r * 0.7, -r * 0.7],
+    ];
+
+    for (const preJumpY of [0, 2.5]) {
+      for (const jumpHeld of [false, true]) {
+        for (const [ox, oz] of offsets) {
+          const probe = createInitialPlayerState(landmark.x + ox, landmark.z + oz);
+          if (Math.abs(probe.y + preJumpY - landmark.y) > 3.5) continue;
+
+          for (const yaw of steerYaws) {
+            const st = createInitialPlayerState(landmark.x + ox, landmark.z + oz);
+            st.y += preJumpY;
+            launchPlayerFromCannon(st, rule.velocity.vx, rule.velocity.vy, rule.velocity.vz);
+
+            let maxY = st.y;
+            for (let step = 0; step < 420; step++) {
+              stepPlayerPhysics(
+                st,
+                {
+                  forward: yaw === null ? 0 : 1,
+                  right: 0,
+                  cameraYaw: yaw ?? 0,
+                  jumpPressed: false,
+                  jumpHeld,
+                  respawnPressed: false,
+                },
+                1 / 60,
+                0,
+                0,
+                launcherCase.activeBees,
+              );
+              if (st.y > maxY) maxY = st.y;
+              if (step > 5 && st.grounded) break;
+            }
+
+            const landingReq = requiredBeesAtPosition(st.x, st.y, st.z);
+            const landingZone = getZoneNameAt(st.x, st.z);
+            assert.ok(
+              landingReq <= launcherCase.activeBees,
+              `${launcherCase.kind} bypassed locked zone "${landingZone}" (req ${landingReq} > ${launcherCase.activeBees} bees) at (${st.x.toFixed(1)}, ${st.y.toFixed(1)}, ${st.z.toFixed(1)}) [preJumpY=${preJumpY}, jumpHeld=${jumpHeld}, ox=${ox.toFixed(1)}, oz=${oz.toFixed(1)}, yaw=${yaw}]`,
+            );
+
+            // Check researched passive destinations on baseline center launch
+            if (preJumpY === 0 && !jumpHeld && ox === 0 && oz === 0 && yaw === null) {
+              if (launcherCase.expectedPassiveZone) {
+                assert.equal(
+                  landingZone,
+                  launcherCase.expectedPassiveZone,
+                  `${launcherCase.kind} passive launch landed in "${landingZone}" instead of "${launcherCase.expectedPassiveZone}"`,
+                );
+              }
+              if (launcherCase.minPassivePeakY !== undefined) {
+                assert.ok(
+                  maxY >= launcherCase.minPassivePeakY,
+                  `${launcherCase.kind} passive launch peak Y=${maxY.toFixed(1)} below glider-route minimum ${launcherCase.minPassivePeakY}`,
+                );
+              }
+            }
+          }
+        }
       }
-      const onMountainTop =
-        st.y >= 17.5 && st.x >= 7.5 && st.x <= 38.0 && st.z >= -96.8 && st.z <= -64.2;
-      assert.equal(
-        onMountainTop,
-        false,
-        `${launcher.name} bypassed Gate 25 onto Mountain Top at (${st.x.toFixed(1)}, ${st.y.toFixed(1)}, ${st.z.toFixed(1)})`,
-      );
     }
   }
 });
