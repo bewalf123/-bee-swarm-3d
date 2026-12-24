@@ -3,6 +3,7 @@ import {
   clampToPlayableBounds,
   sampleGroundHeight,
 } from '../world/worldTerrain';
+import { PROGRESSION_GATE_BARRIER_COLLIDERS } from '../world/progressionGateAccess';
 
 export interface PlayerPhysicsState {
   x: number;
@@ -107,12 +108,20 @@ function resolveStaticObstacles(
   y: number,
   z: number,
   radius: number,
+  beeCount: number,
 ): { x: number; z: number } {
   let rx = x;
   let rz = z;
+  const staticCount = WORLD_AABB_COLLIDERS.length;
+  const totalCount = staticCount + PROGRESSION_GATE_BARRIER_COLLIDERS.length;
 
-  for (let i = 0; i < WORLD_AABB_COLLIDERS.length; i++) {
-    const box = WORLD_AABB_COLLIDERS[i];
+  for (let i = 0; i < totalCount; i++) {
+    const isGate = i >= staticCount;
+    const box = isGate
+      ? PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount]
+      : WORLD_AABB_COLLIDERS[i];
+    if (isGate && beeCount >= box.requiredBees) continue;
+
     const minY = box.minY ?? 0;
     if (y >= box.maxY || y + 1.8 <= minY) continue;
 
@@ -195,6 +204,7 @@ export function stepPlayerPhysics(
   dt: number,
   spawnX: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
   spawnZ: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+  beeCount: number = 0,
 ): PlayerStepEvents {
   const events: PlayerStepEvents = {
     justJumped: false,
@@ -288,6 +298,7 @@ export function stepPlayerPhysics(
     state.y,
     state.z,
     PLAYER_PHYSICS_CONFIG.radius,
+    beeCount,
   );
   if (sampleGroundHeight(resolved.x, resolved.z) <= maxReachableY) {
     state.x = resolved.x;
