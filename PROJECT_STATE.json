@@ -1,0 +1,19 @@
+{
+  "project_name": "Honeycomb Valley",
+  "repository": "bewalf123/-bee-swarm-3d",
+  "default_branch": "main",
+  "project_status": "repository_bootstrapped_project_import_pending",
+  "autonomy": "autonomous_task_execution_release_requires_owner_approval",
+  "current_task": "T-001",
+  "last_verified": "2026-12-24",
+  "project_source_imported": false,
+  "reference_archives_imported": false,
+  "known_constraints": [
+    "Preserve the user's existing project and functioning systems.",
+    "Do not invent project files, source data, mechanics, stats, or coordinates.",
+    "Never push directly to main.",
+    "Do not merge or release without explicit owner approval.",
+    "Never commit credentials or secrets."
+  ],
+  "next_action": "Antigravity must inspect available project resources and report whether the existing export and four prepared ZIP packages are accessible. If not, stop and tell the owner exactly what is missing."
+}
