@@ -30,6 +30,7 @@ import {
 } from '../player/playerPhysics';
 import { SaveManager } from '../save/SaveManager';
 import { SaveData } from '../save/saveSchema';
+import { canAccessProgressionGate } from '../world/progressionGateAccess';
 
 export type GameLifecycleState = 'title' | 'playing' | 'paused';
 
@@ -687,7 +688,7 @@ export class GameEngine {
       }
       this.audio.playUiClick(0.95);
       const currentBeeCount = save.hive.bees.length;
-      const unlocked = currentBeeCount >= req;
+      const unlocked = canAccessProgressionGate(req, currentBeeCount);
       notice = {
         title: unlocked ? `${landmark.title} — Unlocked` : `${landmark.title} — Locked`,
         body: unlocked
