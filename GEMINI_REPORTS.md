@@ -124,3 +124,17 @@ Append dated, factual progress reports here. Never claim work or tests that were
   - `orchestration/coordinator/security.py` flags original `.env.example:4` placeholder `"MY_GEMINI_API_KEY"` as a false positive; recommend addressing in a dedicated scoped follow-up rather than altering original `.env.example`.
   - Missing `/favicon.ico` produces one benign 404 console entry on browser load.
 - **Exact next action:** Stop and await independent review and explicit owner approval on PR #3 before merging, modifying game code, or starting `T-003`.
+
+## 2026-12-24 — Original roadmap recovery audit (T-003–T-009 forensic search)
+- **Status:** `IN_REVIEW` (Documentation PR on branch `agent/recover-original-roadmap`; `T-001` and `T-002` confirmed merged on `main` at `1cc41f5`)
+- **Summary of work:**
+  - Searched full Git commit history across all branches, PRs #1–#4 and PR comments, GitHub issues, all four uploaded ZIP archives (`BSS_01`–`BSS_04`), all 13 `docs/*.md` files, `orchestration/*`, earlier `/home/antigravity/docs/*` files, and the artifact directory.
+  - Verified that **no specifications for `T-003` through `T-009` exist anywhere** in the repository, Git history, archives, or workspace (every occurrence was a generic guard or synthetic unit-test fixture ID). Marked `T-003`–`T-009` explicitly as `UNRECOVERED` without inventing tasks.
+  - Recovered verbatim the three original plans present in the repository:
+    1. Nine-Stage Honeycomb Valley Game Roadmap (`docs/PROJECT_PROGRESS.md`, Stages 1–9, Tasks `1.1`–`9.5`; Stage 1 `COMPLETED`, Stages 2–9 `NOT STARTED`, Next Recommended: Stage 2 Tasks `2.1`–`2.3`).
+    2. Two-Agent Orchestration Milestones (`orchestration/README.md`, `M0`–`M4`; `M0` completed via `T-002`, `M1`–`M4` not started).
+    3. 4-Phase 3D Map Reconstruction Plan (`docs/MAP_ACCURACY_AUDIT.md`, Phases 1–4).
+  - Saved the recovered roadmap and explicit `UNRECOVERED` markers in `TASKS.md`, wrote full forensic report in `ROADMAP_RECOVERY_REPORT.md`, and reconciled `PROJECT_STATE.json` with `main` commit `1cc41f5`.
+  - Zero game source files modified; `T-003` NOT started.
+- **Files changed:** `ROADMAP_RECOVERY_REPORT.md` (added), `TASKS.md`, `PROJECT_STATE.json`, `GEMINI_REPORTS.md`.
+- **Exact next action:** Open documentation PR targeting `main` and wait for owner to either provide external `T-003`–`T-009` definitions or confirm how to map `T-003`+ from the recovered plans.
