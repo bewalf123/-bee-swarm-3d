@@ -17,6 +17,7 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 - **Out of scope:** Rebuilding the map, replacing assets, changing game mechanics, large refactors, or releasing.
 - **Evidence:** Inventory (`docs/IMPORT_INVENTORY.md`), exact commands and outputs, launch/build result, screenshots of the running existing game.
 - **Branch:** `agent/T-001-project-import-audit`; never push directly to `main`.
+- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/3
 - **Next:** Submit PR for independent review and await owner approval before merging or starting any game modifications or T-003.
 
 ## T-002 — Implement safe orchestration dry-run foundation
