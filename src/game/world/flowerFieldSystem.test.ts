@@ -297,6 +297,7 @@ test('upper and Ant fields support deterministic depletion and regrowth', () => 
     assert.deepEqual(Array.from(fieldA.worldX), Array.from(fieldB.worldX));
     assert.deepEqual(Array.from(fieldA.colorIndex), Array.from(fieldB.colorIndex));
     const harvested = a.harvestTile(id, 0, 100000);
+    assert.ok(harvested, `${id} tile should be harvestable`);
     assert.ok(harvested.depleted, `${id} tile should deplete`);
     a.step(1.1);
     assert.equal(fieldA.currentPollen[0], fieldA.maxPollen[0]);
