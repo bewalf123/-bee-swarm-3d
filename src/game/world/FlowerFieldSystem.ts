@@ -70,6 +70,67 @@ export const STARTER_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularE
   ],
 } as const;
 
+/**
+ * Upper-zone prop footprints copied from the authored field landmark placements in
+ * WorldEnvironment.ts. These are conservative exclusion radii, not claimed BSS tile data.
+ */
+export const UPPER_FIELD_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularExclusionZone[]>> = {
+  strawberry: [
+    { x: -17.2, z: -55.2, radius: 1.35 },
+    { x: -8.6, z: -54.0, radius: 1.35 },
+  ],
+  bamboo: Array.from({ length: 7 }, (_, i) => ({
+    x: 26.8 + i * 3.8,
+    z: -58.0,
+    radius: 0.85,
+  })),
+  pineapple: [
+    { x: 66.4, z: -88.2, radius: 1.35 },
+    { x: 55.6, z: -86.5, radius: 1.15 },
+  ],
+  cactus: [
+    { x: -24.2, z: -62.4, radius: 0.9 },
+    { x: -7.4, z: -69.2, radius: 0.9 },
+    { x: -15.5, z: -62.0, radius: 0.9 },
+  ],
+  pumpkin: [
+    { x: -24.2, z: -83.2, radius: 1.25 },
+    { x: -7.2, z: -83.0, radius: 1.25 },
+    { x: -15.0, z: -75.8, radius: 1.25 },
+  ],
+  pine_tree: [
+    { x: -45.0, z: -88.0, radius: 1.15 },
+    { x: -33.5, z: -88.0, radius: 1.15 },
+    { x: -45.0, z: -72.0, radius: 1.15 },
+    { x: -33.8, z: -72.5, radius: 1.15 },
+  ],
+  coconut: [
+    { x: -34.6, z: 30.4, radius: 1.2 },
+    { x: -19.6, z: 30.4, radius: 1.2 },
+  ],
+  pepper: [
+    { x: -68.0, z: 33.4, radius: 1.15 },
+    { x: -61.5, z: 48.8, radius: 1.15 },
+    { x: -70.2, z: 48.2, radius: 1.15 },
+  ],
+  ant: [
+    { x: 22.0, z: 56.7, radius: 0.85 },
+    { x: 22.0, z: 60.0, radius: 0.85 },
+    { x: 22.0, z: 63.3, radius: 0.85 },
+    { x: 42.0, z: 56.7, radius: 0.85 },
+    { x: 42.0, z: 60.0, radius: 0.85 },
+    { x: 42.0, z: 63.3, radius: 0.85 },
+    { x: 31.9, z: 66.7, radius: 0.85 },
+    { x: 35.2, z: 66.7, radius: 0.85 },
+    { x: 28.6, z: 66.7, radius: 0.85 },
+  ],
+} as const;
+
+export const ALL_FIELD_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularExclusionZone[]>> = {
+  ...STARTER_PROP_EXCLUSIONS,
+  ...UPPER_FIELD_PROP_EXCLUSIONS,
+};
+
 export interface FlowerTileHarvestResult {
   readonly fieldId: string;
   readonly tileIndex: number;
@@ -258,7 +319,7 @@ export class FlowerFieldSystem {
   constructor(options: FlowerFieldSystemOptions = {}) {
     const targetFields = options.fields ?? STARTER_MEADOW_FIELD_CATALOG;
     const colliders = options.colliders ?? WORLD_AABB_COLLIDERS;
-    const propExclusions = options.propExclusions ?? STARTER_PROP_EXCLUSIONS;
+    const propExclusions = options.propExclusions ?? ALL_FIELD_PROP_EXCLUSIONS;
     this.regrowthDelaySeconds =
       options.regrowthDelaySeconds ?? FLOWER_SIMULATION_CONFIG.regrowthDelaySeconds;
 
