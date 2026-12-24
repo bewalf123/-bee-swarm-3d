@@ -299,7 +299,11 @@ test('upper and Ant fields support deterministic depletion and regrowth', () => 
     const harvested = a.harvestTile(id, 0, 100000);
     assert.ok(harvested, `${id} tile should be harvestable`);
     assert.ok(harvested.depleted, `${id} tile should deplete`);
-    a.step(1.1);
+    // The delay expires after 1s, but full recovery also depends on the
+    // selected flower size's configured pollen-per-second rate.
+    const fullRegrowthSeconds =
+      1 + fieldA.maxPollen[0] / fieldA.regrowthRate[0] + 0.01;
+    a.step(fullRegrowthSeconds);
     assert.equal(fieldA.currentPollen[0], fieldA.maxPollen[0]);
   }
 });
