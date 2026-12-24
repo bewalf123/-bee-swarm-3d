@@ -138,3 +138,48 @@ Append dated, factual progress reports here. Never claim work or tests that were
   - Zero game source files modified; `T-003` NOT started.
 - **Files changed:** `ROADMAP_RECOVERY_REPORT.md` (added), `TASKS.md`, `PROJECT_STATE.json`, `GEMINI_REPORTS.md`.
 - **Exact next action:** Open documentation PR targeting `main` and wait for owner to either provide external `T-003`–`T-009` definitions or confirm how to map `T-003`+ from the recovered plans.
+
+## 2026-12-24 — T-003 Stage 2: Flower Fields and Environment (Tasks 2.1–2.3)
+- **Task ID & Status:** `T-003` — `IN_REVIEW` (owner-authorized Stage 2 Tasks `2.1`–`2.3`; Task `2.4` and Stage 3+ NOT started)
+- **Specification:** `docs/T-003_STAGE_2_SPEC.md` (merged into `main` via PR #6 at `8f93b9e`, following roadmap recovery PR #5 merged at `7b62e7c`).
+- **Branch, commits, and PR:**
+  - Branch: `agent/T-003-stage-2-fields-implementation` (from `main` `8f93b9e`)
+  - Implementation commits:
+    - `93cf8dd` — `T-003 (2.1): add reconciled 23-field catalog, 7 gate records, and strict validation`
+    - `86dbe21` — `T-003 (2.2): implement flower tile data, deterministic simulation, instanced renderer, and tests`
+    - `681f494` — `T-003 (2.3): populate 5 Starter Meadow fields with live interactive instanced flowers`
+  - PR: https://github.com/bewalf123/-bee-swarm-3d/pull/7
+- **Files added/changed:**
+  - `src/data/fieldCatalog.ts` (added) — Reconciles all 23 fields (`17 regular + 1 ant` continuous overworld; `1 hub + 4 retro_brick` instanced/portal) and all 7 progression gates directly from `worldTerrain.ts` without duplicating calibrated coordinates; includes strict fail-closed `validateFieldCatalog()` and explicit provenance/conflict/unverified flags.
+  - `src/data/fieldCatalog.test.ts` (added) — 5 unit tests covering 23-field taxonomy, continuous/portal separation, 7 progression gates (including 30-Bee 0-field gate), Retro Brick conflict flagging, and fail-closed validation.
+  - `src/data/flowerTypes.ts` (added) — Centralized 3 flower colors (`white`, `red`, `blue`; `+50%` color-match bonus), 5 documented sizes (`single` 1x/30, `double` 2x/45, `triple` 3x/60, `large` 4x/75, `star` 5x/90), Starter size weights (explicitly flagged unverified defaults), and simulation constants.
+  - `src/game/world/FlowerFieldSystem.ts` (added) — Pure-TS deterministic typed-array simulation (`Float32Array`/`Uint8Array`), seeded Mulberry32 layout, strict calibrated boundary + `WORLD_AABB_COLLIDERS` + `STARTER_PROP_EXCLUSIONS` filtering, narrow `harvestTile()` / `harvestArea()` API, zero-allocation `step(dt)`, and `getTileVisualSinkOffset()`.
+  - `src/game/world/FlowerFieldRenderer.ts` (added) — `THREE.InstancedMesh` renderer (at most 15 draw calls across 3 colors × 5 sizes), shared UV-remapped `BoxGeometry` with distinct 5-size procedural bloom textures, zero per-frame scratch allocations, dirty-only GPU matrix uploads, and complete `dispose(scene)`.
+  - `src/game/world/flowerFieldSystem.test.ts` (added) — 6 deterministic tests covering flower definitions, strict bounds & collider/prop clearance across all 5 Starter fields, Sunflower 70/15/15 seeded distribution, full depletion/sink/delay/regrowth cycle, elevation-aware area harvesting, and per-field isolation across all 5 Starter Meadow fields.
+  - `src/game/world/WorldEnvironment.ts` (modified) — Wires `FlowerFieldSystem` + `FlowerFieldRenderer`, renders recessed dark-green soil beds (`top = elevation + 0.04`) under the 5 live Starter Meadow fields only (leaving all 13 non-Starter fields and all landmarks/props untouched), steps/syncs flowers per frame, exposes narrow harvest/stats accessors, and disposes `FlowerFieldRenderer` cleanly.
+  - `src/game/core/GameEngine.ts` (modified) — Narrowly connects `triggerScooperSwing()` to `worldEnvironment.harvestFlowersAt()` (without altering Stage 3 pollen/honey/backpack economy state) and adds read-only flower telemetry (`flowerInstances`, `flowerDrawCalls`, `depletedFlowers`, `fullyDepletedFlowers`) to `document.body.dataset`.
+  - `TASKS.md`, `PROJECT_STATE.json`, `docs/PROJECT_PROGRESS.md`, `GEMINI_REPORTS.md` (updated).
+- **Commands/tests run and actual results:**
+  - `npx tsx --test src/game/core/engine.test.ts src/game/world/worldTerrain.test.ts src/game/player/playerPhysics.test.ts src/game/player/followCamera.test.ts src/data/fieldCatalog.test.ts src/game/world/flowerFieldSystem.test.ts` → **PASS (39/39 tests, `782.8 ms`)**
+  - `npm run lint` (`tsc --noEmit`) → **PASS (exit 0, 0 errors)**
+  - `npm run build` (`vite build`) → **PASS (exit 0, 43 modules transformed in `1.29 s`)**
+  - `python3 -m unittest discover -s orchestration/tests -v` → **PASS (46/46 tests in `1.458 s`)**
+  - `python3 -m orchestration.coordinator.cli scan-secrets --root .` → **PASS (`ok: true`, `complete: true`, `scanned_files: 94`, `findings_count: 0`, `skipped_files_count: 0`)**
+- **Performance measurements:**
+  - Live Starter Meadow population: **3,406** active flower tile instances (`619` Dandelion + `29` excluded; `643` Sunflower + `17` excluded; `687` Mushroom + `49` excluded; `713` Blue Flower + `18` excluded; `744` Clover + `10` excluded; `123` total excluded for `leaderboard_frame` & prop stems).
+  - Flower rendering draw calls: **15** `THREE.InstancedMesh` draw calls total across all 5 fields (3 colors × 5 sizes).
+  - Node `FlowerFieldSystem.step(1/60)` microbenchmark (1,000 ticks): **`0.00072 ms/tick` idle** (`0.723 ms` total); **`0.01535 ms/tick` active** (`15.355 ms` total with 305 tiles simultaneously regenerating across all 5 fields, returning cleanly to `0`).
+  - Headless Chromium (`SwiftShader` software WebGL, `1440×900`): `requestAnimationFrame` average interval **`169.68 ms`** (expected software-WebGL throttling via `GameEngine.afterDraw`; not hardware GPU FPS).
+- **Browser visual & gameplay verification (built `dist/` via `vite preview` + Headless Chrome):**
+  - Desktop `1440×900` player-level & top-down views visually compared BEFORE vs AFTER: all 5 Starter Meadow fields display crisp raised square flower tiles strictly inside calibrated boundaries with clean square cutouts around mushroom stalks, dandelion stems, sunflower stems, and `leaderboard_frame`.
+  - Live interactive harvest/regrowth pass: walked player into `Dandelion Field` (`0.00, 0.00, -7.68`), swung scooper (`KeyF`), verified **`29`** tiles visibly sank into a dark-green stepped depression (`depletedFlowers: 29`, `fullyDepletedFlowers: 29`) while Stage 3 HUD stayed untouched (`Honey 0`, `Pollen 0 / 200`), and confirmed live timed regrowth (`fullyDepletedFlowers: 29 → 0`) with visibly rising tiles.
+  - Mobile `390×844` portrait check: **`innerWidth = scrollWidth = 390`** (`horizontalOverflow: false`), crisp Starter Meadow flower tiles & HUD layout.
+  - Runtime errors: **0 `pageerror` exceptions**; 2 pre-existing `404` console entries for missing `/favicon.ico` (unchanged from `T-001`).
+- **Documented conflicts, unverified BSS facts & remaining limitations:**
+  - `PORTAL_INSTANCED_FIELDS` in `worldTerrain.ts` uses `retro_yellow_brick` / `retro_green_brick`, conflicting with `docs/MAP_REFERENCE_DATABASE.md` (`Mixed Brick` / `White Brick`); preserved `worldTerrain.ts` untouched and explicitly flagged `CONFLICT` + `unverified` in `fieldCatalog.ts`.
+  - Clover Field grid dimension differs by axis transposition between `MAP_REFERENCE_DATABASE.md` (`26×29`) and `GAME_MECHANICS_DATABASE.md` (`29×26`, both 754 flowers); `26 cols × 29 rows` aligns with `17.6×19.0 wu` bed and the conflict is noted in `fieldCatalog.ts`.
+  - Exact numeric color ratios for Dandelion, Mushroom, Blue Flower, and Clover (and exact per-field flower size weights / BSS server regrowth durations) are not numerically verified in local reference docs and are explicitly marked unverified/simulation defaults.
+  - Browser frame timing was captured under SwiftShader software WebGL (no hardware GPU in VM).
+  - Task `2.4` and Stage 3+ remain unstarted and out of scope.
+- **Exact next action:** Request independent review of PR #7's exact head commit SHA and allow the guarded GitHub Actions workflow to merge only after all checks and non-author approval pass. Do not deploy, release, or start Task `2.4`.
+

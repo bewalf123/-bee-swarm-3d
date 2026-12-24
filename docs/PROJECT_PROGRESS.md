@@ -29,10 +29,10 @@ Status Legend: `NOT STARTED` | `IN PROGRESS` | `COMPLETED` | `NEEDS REPAIR` | `B
 
 | Task ID | Description | Status | Date Completed | Tests Performed | Test Results | Known Issues |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2.1 | Research & build data tables for all 23 documented fields (standard, hub, challenge, special) & unlock gates | NOT STARTED | — | — | — | — |
-| 2.2 | Individual flower system (red/blue/white models, sizes, pollen health, instanced rendering & regeneration) | NOT STARTED | — | — | — | — |
-| 2.3 | Starter meadow fields placement (Sunflower, Dandelion, Mushroom, Blue Flower, Clover) & boundaries | NOT STARTED | — | — | — | — |
-| 2.4 | Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes | NOT STARTED | — | — | — | — |
+| 2.1 | Research & build data tables for all 23 documented fields (standard, hub, challenge, special) & unlock gates | IN PROGRESS (PR #7) | — | Unit tests (`src/data/fieldCatalog.test.ts` + full 39-test TS suite), `npm run lint`, `npm run build` | 5/5 catalog tests passed (39/39 total TS tests); 23 fields (17 regular + 1 ant overworld; 1 hub + 4 retro_brick portal) & 7 progression gates reconciled from `worldTerrain.ts` with fail-closed validation | Retro Brick naming conflict (`Yellow/Green` vs `Mixed/White`), Clover grid transpose (`26x29` vs `29x26`), and unverified non-Sunflower color ratios explicitly flagged as unverified/conflict |
+| 2.2 | Individual flower system (red/blue/white models, sizes, pollen health, instanced rendering & regeneration) | IN PROGRESS (PR #7) | — | Unit tests (`src/game/world/flowerFieldSystem.test.ts`), Node `step()` microbenchmark, `npm run lint`, `npm run build` | 6/6 flower system tests passed; 3 colors + 5 sizes (`1x/30`–`5x/90`); `<=15` `InstancedMesh` draw calls; `step(1/60)` averages `0.00072 ms` idle / `0.01535 ms` across 305 active regenerating tiles | Per-field flower size weights and exact BSS regrowth timers are unverified in local docs and documented as deterministic Stage 2 simulation defaults |
+| 2.3 | Starter meadow fields placement (Sunflower, Dandelion, Mushroom, Blue Flower, Clover) & boundaries | IN PROGRESS (PR #7) | — | Desktop (`1440×900`) player/top-down/harvest/regrowth + Mobile (`390×844`) headless Chrome SwiftShader checks, full TS/Python suites, secret scan | 3,406 live instanced tiles across 5 Starter fields (123 excluded around `leaderboard_frame` & prop stems); 15 draw calls; live Dandelion harvest depleted 29 tiles and regrew (`fullyDepleted: 29 -> 0`) with 0 page errors and 0 mobile overflow; Stage 3 economy untouched | Pre-existing `/favicon.ico` 404 console entry from T-001; headless browser timing measured under SwiftShader software WebGL (`~169.7 ms` rAF avg) |
+| 2.4 | Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes | NOT STARTED | — | — | — | Out of scope for T-003; do not start without separate authorization |
 
 ## Stage 3 — Pollen Collection, Tools and Backpack
 
@@ -97,5 +97,5 @@ Status Legend: `NOT STARTED` | `IN PROGRESS` | `COMPLETED` | `NEEDS REPAIR` | `B
 
 ## Next Recommended Task
 
-- **Stage 2 — Tasks 2.1–2.3 (waiting for `CONTINUE`):** Build the complete 23-field data catalog & unlock gates (Task 2.1), the instanced individual flower system with red/blue/white 3D models, size tiers, pollen health & timed regeneration (Task 2.2), and populate the 5 Starter Meadow Fields (Sunflower, Dandelion, Mushroom, Blue Flower, Clover) with live interactive flowers (Task 2.3).
+- **Stage 2 — Tasks 2.1–2.3 (`IN REVIEW` on PR #7):** Reconciled 23-field catalog & 7 gates (Task 2.1), instanced individual flower system with 3 colors / 5 sizes / pollen health & deterministic regeneration (Task 2.2), and 5 live interactive Starter Meadow fields (Task 2.3) are implemented and awaiting independent review & guarded merge. **Task 2.4 remains `NOT STARTED` and out of scope for `T-003`.**
 
