@@ -126,6 +126,14 @@ export type InteractiveLandmarkKind =
   | 'leaderboard'
   | 'portal';
 
+import {
+  HIVE_SLOT_IDS,
+  type HiveSlotId,
+  WORLD_REFERENCE,
+} from '../../data/worldReferenceLoader';
+
+export { HIVE_SLOT_IDS, type HiveSlotId };
+
 export interface InteractiveLandmarkDef {
   id: string;
   kind: InteractiveLandmarkKind;
@@ -135,36 +143,42 @@ export interface InteractiveLandmarkDef {
   z: number;
   radius: number;
   hiveIndex?: number;
+  hiveSlotId?: HiveSlotId;
   requiredBees?: number;
 }
 
 /**
- * Calibrated overworld bounds derived from docs/MAP_REFERENCE_DATABASE.md
- * Origin (0.0, 0.0, 0.0) = Starter Spawn Pad (px 447, 742 @ 0.20 wu/px).
+ * Stage 1 (1:1 Roblox stud scale): playable overworld bounds derived from
+ * `WORLD_REFERENCE.coordinate_system.measured_center_bounds_threejs` with outer
+ * field/ridge clearance (Pepper Patch / Wind Shrine SW to White Tunnel E to Onett N).
+ * Origin (0.0, 0.0, 0.0) = Starter Hive Row Center (Roblox [-98.0, 4.0, 332.0]).
  */
+const _measuredBounds = WORLD_REFERENCE.coordinate_system.measured_center_bounds_threejs;
 export const WORLD_PLAYABLE_BOUNDS = {
-  minX: -75.5,
-  maxX: 123.5,
-  minZ: -148.0,
-  maxZ: 66.8,
+  minX: Math.min(-540, Math.floor(_measuredBounds.x_min - 150)),
+  maxX: Math.max(660, Math.ceil(_measuredBounds.x_max + 54)),
+  minZ: Math.min(-920, Math.floor(_measuredBounds.z_min - 70)),
+  maxZ: Math.max(280, Math.ceil(_measuredBounds.z_max + 95)),
 } as const;
 
-export const WORLD_PLAYABLE_RADIUS = 124;
-export const WORLD_TERRAIN_SIZE = 440;
+export const WORLD_PLAYABLE_RADIUS = 920;
+export const WORLD_TERRAIN_SIZE = 1800;
 
 /**
- * Calibrated Six-Hive Row along the South edge of the Starter Meadow facing North (-Z).
- * Span: X in [-17.8, +17.6] (35.4 wu), Z center = +11.3, circular Claim Pads at Z = +6.8.
+ * Canonical 1:1 Roblox stud Starter Hive Row centered at Three.js origin (0, 0, 0)
+ * facing North (-Z):
+ * - 6 directional claim pads (`hive_slot_1_west` .. `hive_slot_6_east`) at Z = 0.0
+ * - 6 honeycomb wall slabs immediately South at Z = +9.5 spanning ~225 studs E-W.
  */
-export const HIVE_ROW_Z = 11.3;
-export const HIVE_PAD_Z = 6.8;
+export const HIVE_PAD_Z = 0.0;
+export const HIVE_ROW_Z = 9.5;
 export const HIVE_SLAB_X_COORDS: readonly number[] = [
-  -14.75,
-  -8.85,
-  -2.95,
-  2.95,
-  8.85,
-  14.75,
+  -90.0,
+  -54.0,
+  -18.0,
+  18.0,
+  54.0,
+  90.0,
 ] as const;
 
 /**
@@ -997,15 +1011,15 @@ export const PORTAL_INSTANCED_FIELDS: readonly PortalInstancedFieldDef[] = [
  * Solid world AABB colliders shared by player physics AND follow-camera wall pull-in.
  */
 export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
-  // Six-Hive Row monolith wall (continuous solid golden slabs + brown dividers)
+  // Six-Hive Row monolith wall (1:1 Roblox stud scale, ~225 studs E-W behind Z=0 claim pads)
   {
     id: 'six_hive_row',
-    minX: -18.2,
-    maxX: 18.0,
-    minZ: HIVE_ROW_Z - 1.4,
-    maxZ: HIVE_ROW_Z + 1.9,
+    minX: -112.5,
+    maxX: 112.5,
+    minZ: HIVE_ROW_Z - 3.3,
+    maxZ: HIVE_ROW_Z + 4.0,
     minY: 0,
-    maxY: 11.4,
+    maxY: 54.0,
     blocksCamera: true,
   },
   // Noob Shop dark olive building + Rooftop Star Hall (East side of Starter Meadow)
@@ -1168,14 +1182,15 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
  */
 export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
   ...HIVE_SLAB_X_COORDS.map((x, idx) => ({
-    id: `hive_pad_${idx + 1}`,
+    id: HIVE_SLOT_IDS[idx],
     kind: 'hive_pad' as const,
     title: `Hive #${idx + 1}`,
     x,
     y: 0,
     z: HIVE_PAD_Z,
-    radius: 3.0,
+    radius: 12.0,
     hiveIndex: idx,
+    hiveSlotId: HIVE_SLOT_IDS[idx],
   })),
   {
     id: 'black_bear',
@@ -1447,26 +1462,31 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
  * - Gentle outer perimeter cliffs beyond the playable overworld
  */
 export function sampleFoothillHeight(x: number, z: number): number {
-  // Deep void chasm surrounding the 30-Bee bridge and Onett's Platform
-  if (z < -96.8 && x >= -44 && x <= 71.8) {
+  // Deep void chasm surrounding the legacy 30-Bee bridge (replaced in Stage 2)
+  if (z < -96.8 && z > -150 && x >= -44 && x <= 71.8) {
     return -14.0;
   }
 
-  // Flat playable basin for all ground-level Starter, 20-Bee, and 35-Bee areas
-  if (x >= -77 && x <= 125 && z >= -150 && z <= 69) {
+  // Flat playable basin across the canonical 1:1 Roblox stud mountain footprint
+  if (
+    x >= WORLD_PLAYABLE_BOUNDS.minX &&
+    x <= WORLD_PLAYABLE_BOUNDS.maxX &&
+    z >= WORLD_PLAYABLE_BOUNDS.minZ &&
+    z <= WORLD_PLAYABLE_BOUNDS.maxZ
+  ) {
     return 0;
   }
 
-  const dxWest = Math.max(0, -77 - x);
-  const dxEast = Math.max(0, x - 125);
-  const dzNorth = Math.max(0, -150 - z);
-  const dzSouth = Math.max(0, z - 69);
+  const dxWest = Math.max(0, WORLD_PLAYABLE_BOUNDS.minX - x);
+  const dxEast = Math.max(0, x - WORLD_PLAYABLE_BOUNDS.maxX);
+  const dzNorth = Math.max(0, WORLD_PLAYABLE_BOUNDS.minZ - z);
+  const dzSouth = Math.max(0, z - WORLD_PLAYABLE_BOUNDS.maxZ);
   const distOut = Math.hypot(Math.max(dxWest, dxEast), Math.max(dzNorth, dzSouth));
 
-  if (distOut <= 12) {
-    return (distOut / 12) * 4.2;
+  if (distOut <= 48) {
+    return (distOut / 48) * 18.0;
   }
-  return Math.min(9.5, 4.2 + (distOut - 12) * 0.08);
+  return Math.min(48.0, 18.0 + (distOut - 48) * 0.2);
 }
 
 /**
@@ -1565,8 +1585,8 @@ export function getZoneNameAt(x: number, z: number): string {
     return bestTier.name;
   }
 
-  // 3. Starter Zone named sub-areas
-  if (x >= -19 && x <= 19 && z >= 5.2 && z <= 14.5) {
+  // 3. Starter Zone named sub-areas (Six-Hive Row anchored at origin Z = 0, slabs at Z = +14)
+  if (x >= -114 && x <= 114 && z >= -10 && z <= 22) {
     return 'Six-Hive Row';
   }
   if (x >= 23 && x <= 46 && z >= -5 && z <= 7) {
@@ -1575,7 +1595,12 @@ export function getZoneNameAt(x: number, z: number): string {
   if (x >= 57 && x <= 86 && z >= -41 && z <= -21) {
     return 'Blue HQ';
   }
-  if (x >= -76 && x <= 124 && z >= -149 && z <= 68) {
+  if (
+    x >= WORLD_PLAYABLE_BOUNDS.minX &&
+    x <= WORLD_PLAYABLE_BOUNDS.maxX &&
+    z >= WORLD_PLAYABLE_BOUNDS.minZ &&
+    z <= WORLD_PLAYABLE_BOUNDS.maxZ
+  ) {
     return 'Starter Zone';
   }
   return 'Mountain Rim';
@@ -1607,7 +1632,7 @@ export function findNearestInteractiveLandmark(
   for (let i = 0; i < INTERACTIVE_LANDMARKS.length; i++) {
     const landmark = INTERACTIVE_LANDMARKS[i];
     const dy = Math.abs(y - landmark.y);
-    if (dy > 3.5) continue;
+    if (dy > 8.0) continue;
     const dx = x - landmark.x;
     const dz = z - landmark.z;
     const distSq = dx * dx + dz * dz;

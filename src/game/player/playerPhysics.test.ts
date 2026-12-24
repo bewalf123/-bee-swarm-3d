@@ -24,8 +24,11 @@ test('camera-relative wish vector maps WASD cleanly and normalizes diagonals', (
   assert.ok(Math.abs(Math.hypot(diag.x, diag.z) - 1) < 1e-6);
 });
 
-test('jump launches player upward and gravity returns them cleanly to ground at spawn (0,0,0)', () => {
-  const state = createInitialPlayerState(0, 0);
+test('jump launches player upward and gravity returns them cleanly to ground at 1:1 stud spawn', () => {
+  const state = createInitialPlayerState(
+    PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+    PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+  );
   const startY = state.y;
 
   const jumpEvents = stepPlayerPhysics(
@@ -71,7 +74,7 @@ test('player walks smoothly up the sole bright yellow 0->5 ramp from y=0 to y=4.
   const state = createInitialPlayerState(15.8, -20.5);
   assert.equal(state.y, 0);
 
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 45; i++) {
     stepPlayerPhysics(
       state,
       {
@@ -101,7 +104,7 @@ test('player walks smoothly up East-climbing Leg 2 of the L-shaped 15->25 stone 
   const state = createInitialPlayerState(6.2, -61.2);
   assert.equal(state.y, 14.0);
 
-  for (let i = 0; i < 190; i++) {
+  for (let i = 0; i < 65; i++) {
     stepPlayerPhysics(
       state,
       {
@@ -128,10 +131,10 @@ test('player walks smoothly up East-climbing Leg 2 of the L-shaped 15->25 stone 
 });
 
 test('sheer 4.5-unit 5-Bee cliff wall blocks horizontal entry off-ramp', () => {
-  const state = createInitialPlayerState(4, -36.5);
+  const state = createInitialPlayerState(4, -36.0);
   assert.equal(state.y, 0);
 
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 45; i++) {
     stepPlayerPhysics(
       state,
       {
@@ -150,9 +153,9 @@ test('sheer 4.5-unit 5-Bee cliff wall blocks horizontal entry off-ramp', () => {
   assert.equal(state.y, 0);
 });
 
-test('Six-Hive Row monolith blocks player from walking through back wall at Z=+11.3', () => {
+test('Six-Hive Row monolith blocks player from walking through front wall at Z=+6.2', () => {
   const state = createInitialPlayerState(0, HIVE_PAD_Z);
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 45; i++) {
     stepPlayerPhysics(
       state,
       {
@@ -166,19 +169,19 @@ test('Six-Hive Row monolith blocks player from walking through back wall at Z=+1
       1 / 60,
     );
   }
-  assert.ok(state.z <= 10.0, `player clipped into Six-Hive Row at z=${state.z}`);
+  assert.ok(state.z <= 6.2, `player clipped into Six-Hive Row at z=${state.z}`);
 });
 
-test('Red Cannon launches player airborne with upward and northward velocity', () => {
+test('Red Cannon launches player airborne with 1:1 stud upward and northward velocity', () => {
   const state = createInitialPlayerState(-21.8, 6.4);
   launchPlayerFromCannon(state);
   assert.equal(state.grounded, false);
-  assert.ok(state.vy > 18);
-  assert.ok(state.vz < -15);
+  assert.ok(state.vy > 60);
+  assert.ok(state.vz < -50);
 });
 
-test('respawn resets player to calibrated spawn (0,0,0) and clears velocity', () => {
-  const state = createInitialPlayerState(10, 2);
+test('respawn resets player to 1:1 stud spawn (0, 0, -20) and clears velocity', () => {
+  const state = createInitialPlayerState(10, -20);
   state.vx = 7;
   state.vy = 5;
   state.grounded = false;
@@ -204,9 +207,9 @@ test('respawn resets player to calibrated spawn (0,0,0) and clears velocity', ()
   assert.equal(state.grounded, true);
 
   state.x = -20;
-  respawnPlayer(state, 2, 1);
+  respawnPlayer(state, 2, -18);
   assert.equal(state.x, 2);
-  assert.equal(state.z, 1);
+  assert.equal(state.z, -18);
 });
 
 
@@ -224,8 +227,8 @@ test('locked progression gates block passage and the required bee count opens th
     };
 
     const locked = makeState();
-    for (let i = 0; i < 120; i++) {
-      stepPlayerPhysics(locked, input, 1 / 60, 0, 0, gate.requiredBees - 1);
+    for (let i = 0; i < 60; i++) {
+      stepPlayerPhysics(locked, input, 1 / 60, 0, -20, gate.requiredBees - 1);
     }
     assert.ok(
       locked.z >= gate.z + 0.42 + PLAYER_PHYSICS_CONFIG.radius - 0.18,
@@ -233,8 +236,8 @@ test('locked progression gates block passage and the required bee count opens th
     );
 
     const unlocked = makeState();
-    for (let i = 0; i < 120; i++) {
-      stepPlayerPhysics(unlocked, input, 1 / 60, 0, 0, gate.requiredBees);
+    for (let i = 0; i < 60; i++) {
+      stepPlayerPhysics(unlocked, input, 1 / 60, 0, -20, gate.requiredBees);
     }
     assert.ok(
       unlocked.z < gate.z - 1.0,

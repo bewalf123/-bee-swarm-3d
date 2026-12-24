@@ -1,6 +1,6 @@
 import { GAME_CONFIG } from '../../data/gameConfig';
 
-export const CURRENT_SAVE_VERSION = 1;
+export const CURRENT_SAVE_VERSION = 2;
 
 export interface SavedVector3 {
   x: number;
@@ -66,6 +66,7 @@ export interface SaveData {
   progression: {
     unlockedFieldIds: string[];
     completedQuestIds: string[];
+    discoveredBeeTypes: string[];
     badges: Record<string, string>;
     amulets: Record<string, unknown>;
   };
@@ -76,12 +77,13 @@ export interface SaveData {
 }
 
 export function createDefaultSave(now: number = Date.now()): SaveData {
+  const spawn = GAME_CONFIG.worldScale.defaultSpawn;
   return {
     schemaVersion: CURRENT_SAVE_VERSION,
     savedAt: now,
     player: {
-      position: { x: 0, y: 0, z: 0 },
-      spawnPosition: { x: 0, y: 0, z: 0 },
+      position: { x: spawn.x, y: spawn.y, z: spawn.z },
+      spawnPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
       health: 100,
       maxHealth: 100,
     },
@@ -129,6 +131,7 @@ export function createDefaultSave(now: number = Date.now()): SaveData {
         'clover',
       ],
       completedQuestIds: [],
+      discoveredBeeTypes: [],
       badges: {},
       amulets: {},
     },
@@ -165,15 +168,49 @@ function parseVector3(value: unknown, fallback: SavedVector3): SavedVector3 {
   };
 }
 
+function deriveDiscoveredBeeTypes(
+  rawDiscovered: unknown,
+  bees: readonly SavedBeeInstance[],
+): string[] {
+  const seen = new Set<string>();
+  if (Array.isArray(rawDiscovered)) {
+    for (const item of rawDiscovered) {
+      if (typeof item === 'string' && item.trim().length > 0) {
+        seen.add(item.trim());
+      }
+    }
+  }
+  for (const bee of bees) {
+    if (
+      isRecord(bee) &&
+      typeof bee.beeTypeId === 'string' &&
+      bee.beeTypeId.trim().length > 0
+    ) {
+      seen.add(bee.beeTypeId.trim());
+    }
+  }
+  return Array.from(seen);
+}
+
 /**
- * Safely migrates any older or partially shaped save object to CURRENT_SAVE_VERSION
+ * Safely migrates any older (v0 / v1) or partially shaped save object to CURRENT_SAVE_VERSION (v2)
  * without erasing existing valid player progress.
+ *
+ * v1 -> v2 migration notes:
+ * - Preserves honey, totalHoneyEarned, pollen, pollenByColor, tickets, equipment, hive, bees,
+ *   inventory, progression, and muted setting.
+ * - Derives backward-compatible `progression.discoveredBeeTypes` from owned `hive.bees`.
+ * - Resets legacy compressed v1 player coordinates & cameraDistance to the 1:1 Roblox stud
+ *   Starter Plaza origin so returning players never spawn inside the 225-stud Hive Row monolith.
  */
 export function migrateSaveData(raw: unknown, now: number = Date.now()): SaveData {
   const defaults = createDefaultSave(now);
   if (!isRecord(raw)) {
     return defaults;
   }
+
+  const rawVersion = finiteOr(raw.schemaVersion, 0);
+  const isLegacyPreV2 = rawVersion < 2;
 
   const rawPlayer = isRecord(raw.player) ? raw.player : {};
   const rawEconomy = isRecord(raw.economy) ? raw.economy : {};
@@ -216,15 +253,39 @@ export function migrateSaveData(raw: unknown, now: number = Date.now()): SaveDat
     ),
   );
 
-  const parsedPos = parseVector3(rawPlayer.position, defaults.player.position);
-  const parsedSpawn = parseVector3(
-    rawPlayer.spawnPosition,
-    defaults.player.spawnPosition,
-  );
+  const defaultSpawn = { ...defaults.player.spawnPosition };
+  const parsedPos = isLegacyPreV2
+    ? { ...defaultSpawn }
+    : parseVector3(rawPlayer.position, defaults.player.position);
+  const parsedSpawn = isLegacyPreV2
+    ? { ...defaultSpawn }
+    : parseVector3(rawPlayer.spawnPosition, defaults.player.spawnPosition);
+
+  // Guard against spawning inside the 1:1 stud Six-Hive Row monolith (X[-112.5..112.5], Z[6.2..13.5], Y<54)
   const inHiveRow = (p: SavedVector3) =>
-    p.x >= -18.6 && p.x <= 18.4 && p.z >= 9.5 && p.z <= 13.6 && p.y < 11.4;
-  const safePos = inHiveRow(parsedPos) ? { x: 0, y: 0, z: 0 } : parsedPos;
-  const safeSpawn = inHiveRow(parsedSpawn) ? { x: 0, y: 0, z: 0 } : parsedSpawn;
+    p.x >= -114.0 && p.x <= 114.0 && p.z >= 5.0 && p.z <= 15.0 && p.y < 56.0;
+  const safePos = inHiveRow(parsedPos) ? { ...defaultSpawn } : parsedPos;
+  const safeSpawn = inHiveRow(parsedSpawn) ? { ...defaultSpawn } : parsedSpawn;
+
+  const bees = Array.isArray(rawHive.bees)
+    ? (rawHive.bees as SavedBeeInstance[])
+    : [];
+
+  const discoveredBeeTypes = deriveDiscoveredBeeTypes(
+    rawProgression.discoveredBeeTypes,
+    bees,
+  );
+
+  const rawCameraDistance = finiteOr(
+    rawSettings.cameraDistance,
+    defaults.settings.cameraDistance,
+  );
+  const migratedCameraDistance = isLegacyPreV2
+    ? defaults.settings.cameraDistance
+    : Math.min(
+        GAME_CONFIG.camera.maxDistance,
+        Math.max(GAME_CONFIG.camera.minDistance, rawCameraDistance),
+      );
 
   return {
     schemaVersion: CURRENT_SAVE_VERSION,
@@ -279,9 +340,7 @@ export function migrateSaveData(raw: unknown, now: number = Date.now()): SaveDat
           ? rawHive.claimedHiveIndex
           : null,
       unlockedSlots,
-      bees: Array.isArray(rawHive.bees)
-        ? (rawHive.bees as SavedBeeInstance[])
-        : [],
+      bees,
     },
     inventory: {
       eggs: isRecord(rawInventory.eggs)
@@ -311,6 +370,7 @@ export function migrateSaveData(raw: unknown, now: number = Date.now()): SaveDat
             (s): s is string => typeof s === 'string',
           )
         : [],
+      discoveredBeeTypes,
       badges: isRecord(rawProgression.badges)
         ? (rawProgression.badges as Record<string, string>)
         : {},
@@ -323,10 +383,7 @@ export function migrateSaveData(raw: unknown, now: number = Date.now()): SaveDat
         typeof rawSettings.muted === 'boolean'
           ? rawSettings.muted
           : defaults.settings.muted,
-      cameraDistance: finiteOr(
-        rawSettings.cameraDistance,
-        defaults.settings.cameraDistance,
-      ),
+      cameraDistance: migratedCameraDistance,
     },
   };
 }

@@ -364,7 +364,7 @@ export class GameEngine {
     if (this.gameState !== 'playing') return;
     event.preventDefault();
     this.setCameraDistance(
-      this.followCam.desiredDistance + event.deltaY * 0.009,
+      this.followCam.desiredDistance + event.deltaY * 0.03,
     );
   };
 
@@ -381,16 +381,15 @@ export class GameEngine {
     if (this.gameState !== 'playing') return;
     this.playerCharacter.triggerScooperSwing();
     this.audio.playUiClick(1.22);
-    // Stage 2 (Tasks 2.2/2.3) narrow field interaction: deplete/sink live Starter Meadow
-    // flower tiles in front of the player without touching Stage 3 pollen/honey economy state.
+    // Stage 2 narrow field interaction scaled for 1:1 Roblox studs (Stage 3 wires full 4x4 pollen/economy)
     const harvestX =
-      this.playerState.x + Math.sin(this.playerState.facingYaw) * 1.35;
+      this.playerState.x + Math.sin(this.playerState.facingYaw) * 5.0;
     const harvestZ =
-      this.playerState.z + Math.cos(this.playerState.facingYaw) * 1.35;
+      this.playerState.z + Math.cos(this.playerState.facingYaw) * 5.0;
     this.worldEnvironment.harvestFlowersAt(
       harvestX,
       harvestZ,
-      2.2,
+      8.0,
       45,
       this.playerState.y,
     );
@@ -563,6 +562,9 @@ export class GameEngine {
               gifted: false,
               mutationId: null,
             });
+          }
+          if (!draft.progression.discoveredBeeTypes.includes('basic')) {
+            draft.progression.discoveredBeeTypes.push('basic');
           }
         });
         this.saveManager.save();
@@ -890,29 +892,28 @@ export class GameEngine {
 
   private applyCameraPosition(dt: number): void {
     if (this.verificationCamMode === 'hive' && this.gameState === 'playing') {
-      // Exact Hive-Roof North-facing panorama matching bss-hive-roof-4k-panorama.png
-      this.camera.position.set(2.0, 16.5, 27.5);
-      _titleLookTarget.set(3.5, 8.2, -46.0);
+      // North-facing panorama perched cleanly above the 52-stud Six-Hive Row roof
+      this.camera.position.set(0.0, 66.0, 42.0);
+      _titleLookTarget.set(0.0, 18.0, -140.0);
       this.camera.lookAt(_titleLookTarget);
       return;
     }
     if (this.verificationCamMode === 'topdown' && this.gameState === 'playing') {
-      // High overhead orthographic-like view centered on the full calibrated overworld
-      this.camera.position.set(22.0, 225.0, -40.0);
-      _titleLookTarget.set(22.0, 0.0, -40.5);
+      // High overhead orthographic-like view spanning the 1:1 stud overworld bounds
+      this.camera.position.set(60.0, 1280.0, -320.0);
+      _titleLookTarget.set(60.0, 0.0, -320.5);
       this.camera.lookAt(_titleLookTarget);
       return;
     }
 
     if (this.gameState === 'title') {
-      // Frame calibrated Starter Meadow cleanly in front of the Six-Hive Row:
-      // Dandelion, Mushroom, bright yellow 0->5 ramp, 5-Bee Terrace, Noob Shop, and Mountain Top
-      // fill center-right while azure sky stays open in upper-left behind Title & Play CTA
+      // Frame the Starter Plaza cleanly in front of the Six-Hive Row (north of Z = +7.5)
+      // while keeping azure sky open in upper-left behind Title & Play CTA
       const isPortrait = this.camera.aspect < 1;
       const sway = Math.sin(this.simElapsed * 0.22);
-      const camX = (isPortrait ? 10.0 : 19.5) + sway * 2.8;
-      const camY = isPortrait ? 13.5 : 11.4;
-      const camZ = (isPortrait ? 6.5 : 5.2) + Math.cos(this.simElapsed * 0.18) * 1.2;
+      const camX = (isPortrait ? 14.0 : 28.0) + sway * 5.0;
+      const camY = isPortrait ? 22.0 : 18.0;
+      const camZ = (isPortrait ? -4.0 : -6.0) + Math.cos(this.simElapsed * 0.18) * 2.5;
 
       this.camera.position.set(
         dampValue(this.camera.position.x, camX, dt >= 1 ? 100 : 3.2, dt),
@@ -920,9 +921,9 @@ export class GameEngine {
         dampValue(this.camera.position.z, camZ, dt >= 1 ? 100 : 3.2, dt),
       );
       _titleLookTarget.set(
-        isPortrait ? 4.0 : 3.5,
-        isPortrait ? 6.5 : 6.4,
-        isPortrait ? -38.0 : -40.0,
+        isPortrait ? 6.0 : 4.0,
+        isPortrait ? 10.0 : 9.0,
+        isPortrait ? -82.0 : -90.0,
       );
       this.camera.lookAt(_titleLookTarget);
       return;

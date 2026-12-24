@@ -38,18 +38,19 @@ export interface PlayerStepEvents {
 }
 
 export const PLAYER_PHYSICS_CONFIG = {
-  radius: 0.48,
-  moveSpeed: 10.2,
+  radius: 1.4,
+  height: 5.2,
+  moveSpeed: 28.0,
   groundAccel: 14.5,
   airAccel: 5.8,
-  gravity: -30.0,
-  jumpVelocity: 12.6,
+  gravity: -120.0,
+  jumpVelocity: 48.0,
   jumpCutMultiplier: 0.5,
   coyoteDuration: 0.11,
   jumpBufferDuration: 0.12,
-  maxStepHeight: 1.05,
-  fallRespawnY: -12.0,
-  defaultSpawn: { x: 0, y: 0, z: 0, facingYaw: Math.PI },
+  maxStepHeight: 2.6,
+  fallRespawnY: -60.0,
+  defaultSpawn: { x: 0, y: 0, z: -20, facingYaw: Math.PI },
 } as const;
 
 export function createInitialPlayerState(
@@ -126,7 +127,7 @@ function resolveStaticObstacles(
       : WORLD_AABB_COLLIDERS[i];
 
     const minY = box.minY ?? 0;
-    if (y >= box.maxY || y + 1.8 <= minY) continue;
+    if (y >= box.maxY || y + PLAYER_PHYSICS_CONFIG.height <= minY) continue;
 
     const closestX = Math.max(box.minX, Math.min(rx, box.maxX));
     const closestZ = Math.max(box.minZ, Math.min(rz, box.maxZ));
@@ -176,15 +177,15 @@ export function respawnPlayer(
 }
 
 /**
- * Launches the player from the Starter Zone Red Cannon up toward the 5-Bee Terrace.
+ * Launches the player from a cannon with an airborne velocity vector (1:1 Roblox stud scale).
  */
 export function launchPlayerFromCannon(
   state: PlayerPhysicsState,
-  vx = 14.5,
-  vy = 25.0,
-  vz = -24.5,
+  vx = 45.0,
+  vy = 92.0,
+  vz = -78.0,
 ): void {
-  state.y += 1.2;
+  state.y += 3.0;
   state.vx = vx;
   state.vy = vy;
   state.vz = vz;
@@ -259,7 +260,7 @@ export function stepPlayerPhysics(
   state.vx += (targetVx - state.vx) * blend;
   state.vz += (targetVz - state.vz) * blend;
 
-  if (Math.hypot(state.vx, state.vz) < 0.04 && !hasWish) {
+  if (Math.hypot(state.vx, state.vz) < 0.08 && !hasWish) {
     state.vx = 0;
     state.vz = 0;
   }
@@ -273,7 +274,7 @@ export function stepPlayerPhysics(
     events.justJumped = true;
   }
 
-  if (!input.jumpHeld && state.vy > 3.5 && state.vy < 14.0) {
+  if (!input.jumpHeld && state.vy > 12.0 && state.vy < 52.0) {
     state.vy *= PLAYER_PHYSICS_CONFIG.jumpCutMultiplier;
   }
 
@@ -320,13 +321,13 @@ export function stepPlayerPhysics(
     !events.justJumped &&
     state.vy <= 0 &&
     state.y > groundY &&
-    state.y - groundY <= 0.48
+    state.y - groundY <= 0.95
   ) {
     state.y = groundY;
     state.vy = 0;
     state.grounded = true;
   } else if (state.y <= groundY) {
-    if (!wasGrounded && state.vy < -2.5) {
+    if (!wasGrounded && state.vy < -8.0) {
       events.justLanded = true;
       events.landImpactSpeed = Math.abs(state.vy);
     }

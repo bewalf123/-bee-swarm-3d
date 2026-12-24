@@ -82,6 +82,8 @@ export class WorldEnvironment {
   private readonly unclaimedArrows: THREE.Group[] = [];
   private readonly animatedBees: AnimatedBeeEntry[] = [];
   private readonly companionBee: CubeBeeRig;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly sunLightOffset = new THREE.Vector3(240, 420, 260);
   private readonly bubbles: BubbleParticle[] = [];
   private blackBearGroup: THREE.Group | null = null;
   private claimedHiveIndex: number | null = null;
@@ -99,13 +101,13 @@ export class WorldEnvironment {
     const castShadow = !isSoftwareGl;
     this.claimedHiveIndex = initialClaimedHiveIndex;
 
-    // 1. Bright azure daytime Roblox BSS sky & horizon-matched fog (wide enough to see Mountain Top cleanly)
+    // 1. Bright azure daytime Roblox BSS sky & horizon-matched fog (1:1 Roblox stud scale, sees full 1,035+ stud mountain)
     scene.background = new THREE.Color(0x7acbff);
-    scene.fog = new THREE.Fog(0xa8dff8, 160, 385);
+    scene.fog = new THREE.Fog(0xa8dff8, 700, 1900);
 
     const skyTex = createSkyGradientTexture();
     this.bag.textures.push(skyTex);
-    const skyGeo = new THREE.SphereGeometry(430, 24, 16);
+    const skyGeo = new THREE.SphereGeometry(2100, 24, 16);
     const skyMat = new THREE.MeshBasicMaterial({
       map: skyTex,
       side: THREE.BackSide,
@@ -116,31 +118,32 @@ export class WorldEnvironment {
     this.bag.materials.push(skyMat);
     this.root.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce
+    // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce (dynamic 1:1 stud shadow frustum)
     const hemiLight = new THREE.HemisphereLight(0xa8e0ff, 0x4ca638, 0.78);
-    hemiLight.position.set(0, 120, 0);
+    hemiLight.position.set(0, 420, 0);
     this.root.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5d6, 1.32);
-    sunLight.position.set(62, 115, 68);
-    sunLight.castShadow = castShadow;
+    this.sunLight = new THREE.DirectionalLight(0xfff5d6, 1.32);
+    this.sunLight.position.copy(this.sunLightOffset);
+    this.sunLight.castShadow = castShadow;
     if (castShadow) {
-      sunLight.shadow.mapSize.width = 1024;
-      sunLight.shadow.mapSize.height = 1024;
-      sunLight.shadow.camera.near = 10;
-      sunLight.shadow.camera.far = 290;
-      const d = 110;
-      sunLight.shadow.camera.left = -d;
-      sunLight.shadow.camera.right = d;
-      sunLight.shadow.camera.top = d;
-      sunLight.shadow.camera.bottom = -d;
-      sunLight.shadow.bias = -0.0005;
-      sunLight.shadow.normalBias = 0.025;
+      this.sunLight.shadow.mapSize.width = 2048;
+      this.sunLight.shadow.mapSize.height = 2048;
+      this.sunLight.shadow.camera.near = 40;
+      this.sunLight.shadow.camera.far = 1400;
+      const d = 260;
+      this.sunLight.shadow.camera.left = -d;
+      this.sunLight.shadow.camera.right = d;
+      this.sunLight.shadow.camera.top = d;
+      this.sunLight.shadow.camera.bottom = -d;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.08;
     }
-    this.root.add(sunLight);
+    this.root.add(this.sunLight);
+    this.root.add(this.sunLight.target);
 
     const fillLight = new THREE.DirectionalLight(0xffe7a8, 0.28);
-    fillLight.position.set(-70, 48, -55);
+    fillLight.position.set(-280, 190, -220);
     this.root.add(fillLight);
 
     // 3. Flat vibrant lime-green square-tiled overworld meadow & outer perimeter cliffs
@@ -155,7 +158,7 @@ export class WorldEnvironment {
     // 5. Dark-grey rectangular stepping stones across the Starter Meadow
     this.buildSteppingStones();
 
-    // 6. Calibrated Six-Hive Row (Z = +11.3, claim pads Z = +6.8)
+    // 6. Canonical 1:1 stud Six-Hive Row centered at (0, 0, 0) (claim pads Z = 0, slabs Z = +14)
     this.buildSixHiveRow(castShadow);
 
     // 7. All 18 calibrated overworld flower fields (17 regular + enclosed Ant Field) & oversized props
@@ -185,9 +188,9 @@ export class WorldEnvironment {
     this.buildSkyClouds();
     this.root.add(this.cloudGroup);
 
-    // 11. Starter Companion Basic Bee hovering warmly off the player's right shoulder
-    this.companionBee = createCubeBeeMesh('basic', 0.56, castShadow, this.bag);
-    this.companionBee.group.position.set(1.85, 2.25, -0.4);
+    // 11. Starter Companion Basic Bee hovering warmly off the player's right shoulder (1:1 stud scale)
+    this.companionBee = createCubeBeeMesh('basic', 1.35, castShadow, this.bag);
+    this.companionBee.group.position.set(4.2, 5.2, -20.0);
     this.root.add(this.companionBee.group);
 
     this.setClaimedHive(initialClaimedHiveIndex);
@@ -204,18 +207,19 @@ export class WorldEnvironment {
     );
     geo.rotateX(-Math.PI / 2);
 
+    const terrainOffsetX = 60;
+    const terrainOffsetZ = -320;
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const tmpColor = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const y = sampleFoothillHeight(x, z);
+      const wx = pos.getX(i) + terrainOffsetX;
+      const wz = pos.getZ(i) + terrainOffsetZ;
+      const y = sampleFoothillHeight(wx, wz);
       pos.setY(i, y);
 
       if (y < -2.0) {
-        // Deep North void chasm under 30-Bee Bridge
         tmpColor.setHex(0x090b0f);
       } else if (y > 0.2) {
         tmpColor.setHex(y > 6 ? 0x9c9271 : 0xb5aa85);
@@ -242,24 +246,7 @@ export class WorldEnvironment {
     this.bag.materials.push(mat);
 
     const terrain = new THREE.Mesh(geo, mat);
-    terrain.position.set(22, 0, -40);
-    // Re-evaluate vertex heights with world-space offset so coordinates match sampleFoothillHeight
-    for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + 22;
-      const wz = pos.getZ(i) - 40;
-      const y = sampleFoothillHeight(wx, wz);
-      pos.setY(i, y);
-      if (y < -2.0) tmpColor.setHex(0x090b0f);
-      else if (y > 0.2) tmpColor.setHex(y > 6 ? 0x9c9271 : 0xb5aa85);
-      else tmpColor.setHex(0xffffff);
-      colors[i * 3] = tmpColor.r;
-      colors[i * 3 + 1] = tmpColor.g;
-      colors[i * 3 + 2] = tmpColor.b;
-    }
-    pos.needsUpdate = true;
-    (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    geo.computeVertexNormals();
-
+    terrain.position.set(terrainOffsetX, 0, terrainOffsetZ);
     terrain.receiveShadow = true;
     this.root.add(terrain);
   }
@@ -561,13 +548,15 @@ export class WorldEnvironment {
   }
 
   /**
-   * Calibrated Six-Hive Row along Z = +11.3 facing North (-Z),
-   * complete with the iconic sky-blue hive-roof overhang visible in the 4K panorama foreground.
+   * Canonical 1:1 stud Six-Hive Row centered at origin (0, 0, 0):
+   * - 6 directional claim pads (hive_slot_1_west..hive_slot_6_east) along Z = 0.0
+   * - 6 honeycomb monolith slabs along Z = +14.0 facing North (-Z)
+   * - Iconic sky-blue hive-roof overhang deck behind the slabs
    */
   private buildSixHiveRow(castShadow: boolean): void {
-    const slabW = 4.9;
-    const slabH = 11.2;
-    const slabD = 2.4;
+    const slabW = 28.0;
+    const slabH = 52.0;
+    const slabD = 6.0;
 
     const sideGoldMat = new THREE.MeshStandardMaterial({
       color: 0xd9b826,
@@ -620,13 +609,13 @@ export class WorldEnvironment {
     this.bag.textures.push(this.unclaimedHexTexture, this.claimedHexTexture);
 
     const slabGeo = new THREE.BoxGeometry(slabW, slabH, slabD);
-    const pillarGeo = new THREE.BoxGeometry(1.0, slabH + 0.12, slabD - 0.1);
-    const backWallGeo = new THREE.BoxGeometry(36.8, slabH + 0.1, 0.85);
-    const blueRoofGeo = new THREE.BoxGeometry(37.4, 0.65, 8.6);
-    const ringGeo = new THREE.CylinderGeometry(1.9, 1.98, 0.14, 22);
-    const discGeo = new THREE.CylinderGeometry(1.48, 1.52, 0.17, 22);
-    const shaftGeo = new THREE.BoxGeometry(0.28, 1.05, 0.28);
-    const tipGeo = new THREE.ConeGeometry(0.54, 0.72, 4);
+    const pillarGeo = new THREE.BoxGeometry(7.0, slabH + 0.6, slabD - 0.3);
+    const backWallGeo = new THREE.BoxGeometry(225.0, slabH + 0.5, 2.0);
+    const blueRoofGeo = new THREE.BoxGeometry(228.0, 2.8, 28.0);
+    const ringGeo = new THREE.CylinderGeometry(5.5, 5.7, 0.45, 24);
+    const discGeo = new THREE.CylinderGeometry(4.2, 4.4, 0.55, 24);
+    const shaftGeo = new THREE.BoxGeometry(1.1, 4.2, 1.1);
+    const tipGeo = new THREE.ConeGeometry(2.1, 2.8, 4);
     tipGeo.rotateX(Math.PI);
     this.bag.geometries.push(
       slabGeo,
@@ -640,22 +629,22 @@ export class WorldEnvironment {
     );
 
     const backWall = new THREE.Mesh(backWallGeo, pillarMat);
-    backWall.position.set(-0.1, slabH * 0.5, HIVE_ROW_Z + slabD * 0.5 + 0.22);
+    backWall.position.set(0, slabH * 0.5, HIVE_ROW_Z + slabD * 0.5 + 0.6);
     backWall.castShadow = castShadow;
     backWall.receiveShadow = true;
     this.root.add(backWall);
 
-    // Sky-blue Hive Row back canopy deck (seen right in the foreground of bss-hive-roof-4k-panorama.png!)
+    // Sky-blue Hive Row back canopy deck
     const blueRoof = new THREE.Mesh(blueRoofGeo, hiveRoofBlueMat);
-    blueRoof.position.set(-0.1, slabH + 0.32, HIVE_ROW_Z + 4.4);
+    blueRoof.position.set(0, slabH + 1.4, HIVE_ROW_Z + 15.0);
     blueRoof.receiveShadow = true;
     this.root.add(blueRoof);
 
-    // 7 dark-brown vertical dividers flanking & separating the 6 calibrated slabs
+    // 7 dark-brown vertical dividers flanking & separating the 6 canonical slabs
     for (let i = 0; i <= 6; i++) {
-      const px = -17.7 + i * 5.9;
+      const px = -108.0 + i * 36.0;
       const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(px, slabH * 0.5, HIVE_ROW_Z + 0.08);
+      pillar.position.set(px, slabH * 0.5, HIVE_ROW_Z + 0.4);
       pillar.castShadow = castShadow;
       pillar.receiveShadow = true;
       this.root.add(pillar);
@@ -685,25 +674,25 @@ export class WorldEnvironment {
       this.root.add(slab);
 
       const ring = new THREE.Mesh(ringGeo, padRingMat);
-      ring.position.set(hx, 0.07, HIVE_PAD_Z);
+      ring.position.set(hx, 0.25, HIVE_PAD_Z);
       ring.receiveShadow = true;
       const disc = new THREE.Mesh(discGeo, padCenterMat);
-      disc.position.set(hx, 0.085, HIVE_PAD_Z);
+      disc.position.set(hx, 0.31, HIVE_PAD_Z);
       disc.receiveShadow = true;
       this.root.add(ring, disc);
 
       const arrowGroup = new THREE.Group();
-      arrowGroup.position.set(hx, 2.3, HIVE_PAD_Z);
+      arrowGroup.position.set(hx, 11.0, HIVE_PAD_Z);
       const shaft = new THREE.Mesh(shaftGeo, arrowMat);
-      shaft.position.y = 0.5;
+      shaft.position.y = 2.0;
       const tip = new THREE.Mesh(tipGeo, arrowMat);
-      tip.position.y = -0.22;
+      tip.position.y = -0.9;
       arrowGroup.add(shaft, tip);
       this.unclaimedArrows.push(arrowGroup);
       this.unclaimedArrowGroup.add(arrowGroup);
 
       if (idx === 5) {
-        const statue = createBlockyBearMesh('noob', 0.42, castShadow, this.bag);
+        const statue = createBlockyBearMesh('noob', 1.8, castShadow, this.bag);
         statue.position.set(hx, slabH, HIVE_ROW_Z);
         statue.rotation.y = Math.PI;
         this.root.add(statue);
@@ -1652,14 +1641,16 @@ export class WorldEnvironment {
     this.bag.geometries.push(blockGeo);
     this.bag.materials.push(cloudMat);
 
+    // Positioned cleanly above Onett's +230-stud summit across the 1:1 stud mountain footprint
     const clusters: [number, number, number, number][] = [
-      [-48, 46, -72, 1.55],
-      [26, 52, -88, 1.65],
-      [-68, 40, -14, 1.35],
-      [74, 44, -22, 1.4],
-      [-10, 58, -124, 1.75],
-      [62, 48, -118, 1.5],
-      [18, 44, 34, 1.3],
+      [-360, 278, -520, 4.4],
+      [180, 298, -680, 5.0],
+      [-420, 264, -120, 3.9],
+      [480, 282, -260, 4.6],
+      [-80, 315, -820, 5.4],
+      [340, 290, -560, 4.5],
+      [120, 270, 180, 4.0],
+      [-260, 276, 160, 4.1],
     ];
 
     for (const [cx, cy, cz, scale] of clusters) {
@@ -1688,12 +1679,25 @@ export class WorldEnvironment {
     playerZ: number,
     playerFacingYaw: number,
   ): void {
-    this.cloudGroup.position.x = Math.sin(elapsed * 0.035) * 18;
+    this.cloudGroup.position.x = Math.sin(elapsed * 0.025) * 48;
+
+    // Texel-snapped directional shadow frustum tracking so shadows stay crisp across all 1,035+ studs
+    const snap = 4.0;
+    const focusX = Math.round(playerX / snap) * snap;
+    const focusY = Math.round(playerY / snap) * snap;
+    const focusZ = Math.round(playerZ / snap) * snap;
+    this.sunLight.target.position.set(focusX, focusY, focusZ);
+    this.sunLight.position.set(
+      focusX + this.sunLightOffset.x,
+      focusY + this.sunLightOffset.y,
+      focusZ + this.sunLightOffset.z,
+    );
+    this.sunLight.target.updateMatrixWorld();
 
     if (this.claimedHiveIndex === null) {
       for (let i = 0; i < this.unclaimedArrows.length; i++) {
         const arrow = this.unclaimedArrows[i];
-        arrow.position.y = 2.35 + Math.sin(elapsed * 3.6 + i * 0.55) * 0.28;
+        arrow.position.y = 11.0 + Math.sin(elapsed * 3.6 + i * 0.55) * 1.4;
         arrow.rotation.y = elapsed * 1.4 + i * 0.3;
       }
     }
@@ -1729,13 +1733,13 @@ export class WorldEnvironment {
     const fwdX = Math.sin(playerFacingYaw);
     const fwdZ = Math.cos(playerFacingYaw);
     const targetX =
-      playerX + rightX * 1.75 + fwdX * 0.45 + Math.cos(orbitAngle) * 0.28;
+      playerX + rightX * 4.2 + fwdX * 1.1 + Math.cos(orbitAngle) * 0.9;
     const targetZ =
-      playerZ + rightZ * 1.75 + fwdZ * 0.45 + Math.sin(orbitAngle) * 0.28;
+      playerZ + rightZ * 4.2 + fwdZ * 1.1 + Math.sin(orbitAngle) * 0.9;
     const targetY =
       Math.max(playerY, sampleGroundHeight(targetX, targetZ)) +
-      2.2 +
-      Math.sin(elapsed * 4.0) * 0.16;
+      5.2 +
+      Math.sin(elapsed * 4.0) * 0.5;
 
     const blend = 1 - Math.exp(-5.2 * dt);
     const beePos = this.companionBee.group.position;

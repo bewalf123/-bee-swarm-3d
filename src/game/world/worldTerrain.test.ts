@@ -4,6 +4,7 @@ import {
   ALL_OVERWORLD_FIELDS,
   HIVE_PAD_Z,
   HIVE_SLAB_X_COORDS,
+  HIVE_SLOT_IDS,
   INTERACTIVE_LANDMARKS,
   PORTAL_INSTANCED_FIELDS,
   STARTER_FIELD_PLOTS,
@@ -17,16 +18,18 @@ import {
   sampleGroundHeight,
 } from './worldTerrain';
 
-test('starter spawn origin (0,0,0), fields, and Six-Hive Row align with calibrated coordinates', () => {
+test('origin (0,0,0) anchors the Six-Hive Row and starter spawn (0,0,-20) sits in Starter Zone', () => {
+  assert.equal(HIVE_PAD_Z, 0);
   assert.equal(sampleGroundHeight(0, 0), 0);
-  assert.equal(getZoneNameAt(0, 0), 'Starter Zone');
+  assert.equal(getZoneNameAt(0, HIVE_PAD_Z), 'Six-Hive Row');
+  assert.equal(sampleGroundHeight(0, -20), 0);
+  assert.equal(getZoneNameAt(0, -20), 'Starter Zone');
   assert.equal(getZoneNameAt(10, -10), 'Dandelion Field');
   assert.equal(getZoneNameAt(-20, -18), 'Sunflower Field');
   assert.equal(getZoneNameAt(0, -28), 'Mushroom Field');
   assert.equal(getZoneNameAt(40, -32), 'Blue Flower Field');
   assert.equal(getZoneNameAt(42, -16), 'Clover Field');
   assert.equal(sampleGroundHeight(42, -16), 3.5);
-  assert.equal(getZoneNameAt(0, HIVE_PAD_Z), 'Six-Hive Row');
 });
 
 test('all 23 documented fields are accounted for (17 regular + 1 Ant + 5 instanced portals)', () => {
@@ -102,18 +105,27 @@ test('every multi-axis ramp rises monotonically from startY to endY without clip
   }
 });
 
-test('void chasm drops below 30-Bee Bridge while outer perimeter cliffs rise outside playable basin', () => {
+test('void chasm drops below 30-Bee Bridge while outer perimeter cliffs rise outside 1:1 stud basin', () => {
   assert.equal(sampleFoothillHeight(0, 0), 0);
   assert.equal(sampleFoothillHeight(10, -110), -14.0);
   assert.equal(sampleGroundHeight(22.5, -108), 18.5);
-  assert.ok(sampleFoothillHeight(140, 10) > 3, 'east perimeter cliff should rise');
-  assert.ok(sampleFoothillHeight(-95, 10) > 3, 'west perimeter cliff should rise');
-  assert.ok(sampleFoothillHeight(0, 85) > 3, 'south perimeter cliff should rise');
+  assert.ok(sampleFoothillHeight(710, 10) > 10, 'east perimeter cliff should rise');
+  assert.ok(sampleFoothillHeight(-590, 10) > 10, 'west perimeter cliff should rise');
+  assert.ok(sampleFoothillHeight(0, 330) > 10, 'south perimeter cliff should rise');
+  assert.ok(sampleFoothillHeight(0, -970) > 10, 'north perimeter cliff should rise');
 });
 
-test('interactive landmark proximity detects calibrated Starter & Upper Zone landmarks', () => {
+test('interactive landmark proximity detects directional Hive Slots and Upper Zone landmarks', () => {
+  const hivePads = INTERACTIVE_LANDMARKS.filter((l) => l.kind === 'hive_pad');
+  assert.deepEqual(
+    hivePads.map((h) => h.id),
+    [...HIVE_SLOT_IDS],
+  );
+
   const hive3 = findNearestInteractiveLandmark(HIVE_SLAB_X_COORDS[2], 0, HIVE_PAD_Z);
   assert.equal(hive3?.kind, 'hive_pad');
+  assert.equal(hive3?.id, 'hive_slot_3_center_west');
+  assert.equal(hive3?.hiveSlotId, 'hive_slot_3_center_west');
   assert.equal(hive3?.hiveIndex, 2);
 
   const bear = findNearestInteractiveLandmark(-24.8, 0, -0.8);
@@ -130,12 +142,12 @@ test('interactive landmark proximity detects calibrated Starter & Upper Zone lan
   assert.equal(gate25?.kind, 'bee_gate');
   assert.equal(gate25?.requiredBees, 25);
 
-  // Open center spawn (0, 0, 0) should not trigger an accidental interaction
-  assert.equal(findNearestInteractiveLandmark(0, 0, 0), null);
+  // Open center spawn (0, 0, -20) should not trigger an accidental interaction
+  assert.equal(findNearestInteractiveLandmark(0, 0, -20), null);
 });
 
-test('clampToPlayableBounds keeps coordinates inside the calibrated overworld footprint', () => {
-  const clamped = clampToPlayableBounds(220, -240);
+test('clampToPlayableBounds keeps coordinates inside the 1:1 stud canonical overworld footprint', () => {
+  const clamped = clampToPlayableBounds(900, -1200);
   assert.equal(clamped.x, WORLD_PLAYABLE_BOUNDS.maxX);
   assert.equal(clamped.z, WORLD_PLAYABLE_BOUNDS.minZ);
 });

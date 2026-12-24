@@ -353,10 +353,10 @@ export class PlayerCharacter {
       capBrimGeo,
     );
 
-    // --- 6. Grounded Contact Shadow Disc ---
+    // --- 6. Grounded Contact Shadow Disc (1:1 Roblox stud scale) ---
     const shadowTex = createPlayerShadowTexture();
     this.textures.push(shadowTex);
-    const shadowGeo = new THREE.CircleGeometry(0.7, 20);
+    const shadowGeo = new THREE.CircleGeometry(1.65, 20);
     shadowGeo.rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
@@ -369,8 +369,8 @@ export class PlayerCharacter {
     this.shadowMesh = new THREE.Mesh(shadowGeo, this.shadowMat);
     scene.add(this.shadowMesh);
 
-    // --- 7. Pooled Zero-GC Dust Puff Ring ---
-    const dustGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    // --- 7. Pooled Zero-GC Dust Puff Ring (1:1 Roblox stud scale) ---
+    const dustGeo = new THREE.BoxGeometry(0.44, 0.44, 0.44);
     const dustMat = new THREE.MeshStandardMaterial({
       color: 0xf4ecd8,
       roughness: 0.92,
@@ -445,14 +445,14 @@ export class PlayerCharacter {
       if (!p.active) {
         const angle = (spawned / count) * Math.PI * 2 + Math.random() * 0.6;
         p.active = true;
-        p.x = x + Math.cos(angle) * 0.24;
-        p.y = y + 0.14;
-        p.z = z + Math.sin(angle) * 0.24;
+        p.x = x + Math.cos(angle) * 0.55;
+        p.y = y + 0.32;
+        p.z = z + Math.sin(angle) * 0.55;
         p.vx = Math.cos(angle) * speed * (0.7 + Math.random() * 0.5);
-        p.vy = 0.8 + Math.random() * 1.1;
+        p.vy = 1.8 + Math.random() * 2.4;
         p.vz = Math.sin(angle) * speed * (0.7 + Math.random() * 0.5);
         p.age = 0;
-        p.maxAge = 0.26 + Math.random() * 0.14;
+        p.maxAge = 0.28 + Math.random() * 0.14;
         p.scale = 0.72 + Math.random() * 0.5;
         spawned++;
       }
@@ -465,6 +465,7 @@ export class PlayerCharacter {
     dt: number,
     elapsed: number,
   ): boolean {
+    const baseVisualScale = 2.2; // ~5.2 studs tall (authentic Roblox humanoid scale)
     this.root.position.set(state.x, state.y, state.z);
     this.root.rotation.y = state.facingYaw;
 
@@ -476,31 +477,35 @@ export class PlayerCharacter {
       this.scaleX = 0.86;
       this.scaleY = 1.16;
       this.scaleZ = 0.86;
-      this.spawnDustBurst(state.x, state.y, state.z, 6, 2.2);
+      this.spawnDustBurst(state.x, state.y, state.z, 6, 5.2);
     } else if (events.justLanded) {
-      const impact = Math.min(1, events.landImpactSpeed / 14);
+      const impact = Math.min(1, events.landImpactSpeed / 44);
       this.scaleX = 1 + 0.2 * impact;
       this.scaleY = 1 - 0.2 * impact;
       this.scaleZ = 1 + 0.2 * impact;
-      this.spawnDustBurst(state.x, state.y, state.z, 8, 2.8);
+      this.spawnDustBurst(state.x, state.y, state.z, 8, 6.4);
     } else if (events.justRespawned) {
       this.scaleX = 1.16;
       this.scaleY = 0.85;
       this.scaleZ = 1.16;
-      this.lastFootstepStep = Math.floor(state.gaitDistance / 2.2);
-      this.spawnDustBurst(state.x, state.y, state.z, 10, 3.2);
+      this.lastFootstepStep = Math.floor(state.gaitDistance / 5.5);
+      this.spawnDustBurst(state.x, state.y, state.z, 10, 7.2);
     }
 
     this.scaleX = dampValue(this.scaleX, 1, 12, dt);
     this.scaleY = dampValue(this.scaleY, 1, 12, dt);
     this.scaleZ = dampValue(this.scaleZ, 1, 12, dt);
-    this.bodyScaleGroup.scale.set(this.scaleX, this.scaleY, this.scaleZ);
+    this.bodyScaleGroup.scale.set(
+      this.scaleX * baseVisualScale,
+      this.scaleY * baseVisualScale,
+      this.scaleZ * baseVisualScale,
+    );
 
-    const speedRatio = Math.min(1, events.horizontalSpeed / 9.2);
+    const speedRatio = Math.min(1, events.horizontalSpeed / 26.0);
     let triggeredFootstep = false;
 
     if (!state.grounded) {
-      const airSwing = Math.max(-0.5, Math.min(0.6, state.vy * 0.05));
+      const airSwing = Math.max(-0.5, Math.min(0.6, state.vy * 0.015));
       this.leftLegPivot.rotation.x = dampValue(
         this.leftLegPivot.rotation.x,
         0.38 - airSwing * 0.2,
@@ -532,7 +537,7 @@ export class PlayerCharacter {
         dt,
       );
     } else if (speedRatio > 0.06) {
-      const phase = state.gaitDistance * 2.55;
+      const phase = state.gaitDistance * 1.15;
       const swing = Math.sin(phase) * 0.72 * speedRatio;
       const bob = Math.abs(Math.cos(phase)) * 0.07 * speedRatio;
 
@@ -543,7 +548,7 @@ export class PlayerCharacter {
       this.torsoGroup.position.y = 0.76 + bob;
       this.torsoGroup.rotation.z = Math.sin(phase) * 0.04 * speedRatio;
 
-      const currentStep = Math.floor(state.gaitDistance / 2.2);
+      const currentStep = Math.floor(state.gaitDistance / 5.5);
       if (currentStep > this.lastFootstepStep) {
         this.lastFootstepStep = currentStep;
         triggeredFootstep = true;
@@ -572,10 +577,10 @@ export class PlayerCharacter {
     // Grounded contact shadow disc
     const groundY = sampleGroundHeight(state.x, state.z);
     const altitude = Math.max(0, state.y - groundY);
-    const shadowScale = Math.max(0.42, 1 - altitude * 0.14);
-    this.shadowMesh.position.set(state.x, groundY + 0.038, state.z);
+    const shadowScale = Math.max(0.42, 1 - altitude * 0.055);
+    this.shadowMesh.position.set(state.x, groundY + 0.08, state.z);
     this.shadowMesh.scale.setScalar(shadowScale);
-    this.shadowMat.opacity = Math.max(0.18, 0.72 - altitude * 0.14);
+    this.shadowMat.opacity = Math.max(0.18, 0.72 - altitude * 0.055);
 
     // Pooled dust puffs
     let dirtyDust = false;
@@ -592,7 +597,7 @@ export class PlayerCharacter {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.z += p.vz * dt;
-        p.vy -= 3.2 * dt;
+        p.vy -= 8.0 * dt;
         const life = 1 - p.age / p.maxAge;
         _dustDummy.position.set(p.x, p.y, p.z);
         _dustDummy.rotation.set(p.age * 3, p.age * 2, 0);

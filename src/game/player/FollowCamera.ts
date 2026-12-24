@@ -22,9 +22,9 @@ export interface FollowCameraState {
 }
 
 export const FOLLOW_CAMERA_CONFIG = {
-  minDistance: 5.5,
-  maxDistance: 34.0,
-  defaultDistance: 10.4,
+  minDistance: 12.0,
+  maxDistance: 110.0,
+  defaultDistance: 30.0,
   minPitch: 0.12,
   maxPitch: 1.12,
   defaultPitch: 0.28,
@@ -32,9 +32,9 @@ export const FOLLOW_CAMERA_CONFIG = {
   angleDampLambda: 10.0,
   pullInLambda: 22.0,
   pullOutLambda: 7.5,
-  collisionBuffer: 0.65,
-  groundClearance: 0.55,
-  playerLookHeight: 1.95,
+  collisionBuffer: 1.8,
+  groundClearance: 1.6,
+  playerLookHeight: 4.2,
 } as const;
 
 /**
@@ -126,7 +126,7 @@ export function resolveCameraCollisionDistance(
     );
     if (hitT !== null) {
       const hitDist = Math.max(
-        2.4,
+        5.0,
         hitT * clampedDist - FOLLOW_CAMERA_CONFIG.collisionBuffer,
       );
       if (hitDist < safeDist) {
@@ -136,7 +136,7 @@ export function resolveCameraCollisionDistance(
   }
 
   // 2. Ray-march against stepped mountain cliff & terrain heightfield
-  const steps = 14;
+  const steps = 16;
   for (let s = 1; s <= steps; s++) {
     const t = s / steps;
     const testDist = t * safeDist;
@@ -146,7 +146,7 @@ export function resolveCameraCollisionDistance(
     const pz = origin.z + dirZ * ratio;
     const terrainY = sampleGroundHeight(px, pz) + FOLLOW_CAMERA_CONFIG.groundClearance;
     if (py < terrainY) {
-      safeDist = Math.max(2.6, testDist - FOLLOW_CAMERA_CONFIG.collisionBuffer);
+      safeDist = Math.max(5.5, testDist - FOLLOW_CAMERA_CONFIG.collisionBuffer);
       break;
     }
   }
