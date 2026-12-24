@@ -9,6 +9,7 @@ import {
   stepPlayerPhysics,
 } from './playerPhysics';
 import { HIVE_PAD_Z, sampleGroundHeight } from '../world/worldTerrain';
+import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog';
 
 test('camera-relative wish vector maps WASD cleanly and normalizes diagonals', () => {
   const forward = computeCameraRelativeWishDir(1, 0, 0);
@@ -210,7 +211,6 @@ test('respawn resets player to calibrated spawn (0,0,0) and clears velocity', ()
 
 
 test('locked progression gates block passage and the required bee count opens them', () => {
-  const { PROGRESSION_GATE_CATALOG } = require('../../data/fieldCatalog.ts') as typeof import('../../data/fieldCatalog.ts');
   for (const gate of PROGRESSION_GATE_CATALOG) {
     const startZ = gate.z + 3.0;
     const makeState = () => createInitialPlayerState(gate.x, startZ);
