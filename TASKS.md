@@ -46,18 +46,25 @@ For the full forensic audit of what was recovered vs. what could not be recovere
 ---
 
 ## T-003 — Stage 2: Flower Fields and Environment (Tasks 2.1–2.3)
-- **Status:** IN_REVIEW — owner authorized execution on 2026-12-24; implemented on `agent/T-003-stage-2-fields-implementation` and awaiting independent review & guarded auto-merge.
+- **Status:** DONE — merged into `main` by PR #7 at `e0b4354788ed010c143d006721a28aa1cfd58dc8` on 2026-12-24.
 - **Goal:** Reconcile the 23-field catalog and gate metadata, implement the individual flower tile system, and populate the five Starter Meadow fields with interactive flowers.
 - **Full specification:** [`docs/T-003_STAGE_2_SPEC.md`](docs/T-003_STAGE_2_SPEC.md).
-- **Scope:** Original roadmap tasks 2.1–2.3 only. Preserve existing source, map coordinates, engine and functioning systems.
-- **Out of scope:** Original task 2.4 and all later gameplay systems.
-- **Implementation branch:** `agent/T-003-stage-2-fields-implementation` (from `main` `8f93b9e`).
+- **Implementation branch:** `agent/T-003-stage-2-fields-implementation`.
 - **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/7
-- **Evidence:** 39/39 TS unit tests, `npm run lint` (0 errors), `npm run build` (PASS), 46/46 Python orchestration tests, complete secret scan (0 findings / 0 skipped), desktop (`1440×900`) & mobile (`390×844`) visual + live harvest/regrowth verification (`3,406` instanced flower tiles across `15` draw calls), and Node `step()` microbenchmark.
+- **Evidence reported by the implementation PR:** 39/39 TS tests, 46/46 Python orchestration tests, lint/build/secret scan passed, 3,406 interactive Starter flowers across 15 draw calls, desktop/mobile browser checks and harvest/regrowth verification.
 
-## T-004 through T-009 — Unrecovered Task Specifications
+## T-004 — Stage 2.4: Mid & Upper Mountain Fields, Gates and Biomes
+- **Status:** SPECIFICATION PREPARED — owner approved the mapping T-004 → original Stage 2 task 2.4 on 2026-12-24. This mapping is newly approved; the historical T-004 specification was not recovered. Implementation has not been authorized by this mapping alone.
+- **Original roadmap task:** “Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes.”
+- **Full specification:** [`docs/T-004_STAGE_2_4_SPEC.md`](docs/T-004_STAGE_2_4_SPEC.md).
+- **Scope:** Populate the 12 remaining regular overworld fields plus enclosed Ant Field using the shared T-003 flower system; complete source-grounded field biomes; audit all seven gates and implement bee-count checks only if an authoritative bee-count source already exists.
+- **Critical dependency:** If the game has no authoritative bee-count provider, implementation must stop and request owner direction. Do not invent a bee inventory or modify Stage 6 systems.
+- **Implementation branch:** Not created; this branch contains specification/tracker changes only.
+- **Next step:** Await explicit owner instruction to begin implementation.
+
+## T-005 through T-009 — Unrecovered Task Specifications
 - **Status:** BLOCKED — original specifications not found; do not invent or start them.
-- T-004, T-005, T-006, T-007, T-008 and T-009 remain `UNRECOVERED` pending owner-provided source material or separately approved mapping.
+- T-005, T-006, T-007, T-008 and T-009 remain `UNRECOVERED` pending owner-provided source material or separately approved mapping.
 
 ---
 
