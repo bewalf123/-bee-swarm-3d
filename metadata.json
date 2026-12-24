@@ -1,0 +1,8 @@
+{
+  "name": "Honeycomb Valley",
+  "description": "A vibrant 3D bee swarm adventure built with Three.js and React, featuring explorable flower fields, pollen collection, personal hives, and bee progression.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

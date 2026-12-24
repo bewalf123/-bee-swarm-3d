@@ -86,3 +86,41 @@ Append dated, factual progress reports here. Never claim work or tests that were
   - `FileLeaseManager` intentionally requires POSIX `fcntl.flock` and fails closed on non-POSIX platforms without a native locking backend.
   - Binary files are detected by NUL bytes in the first 8 KB and excluded from text regex scanning; text files exceeding the 50 MiB hard cap are flagged as incomplete rather than silently skipped.
 - **Exact next action:** Ready for independent re-review on PR #2 (`agent/T-002-orchestration-dry-run`). Do not merge without explicit owner approval.
+
+## 2026-12-24 — T-001 Honeycomb Valley project import, audit, and tracker reconciliation
+- **Task ID & Status:** `T-001` — `IN_REVIEW` (reconciled `T-002` as `DONE`, merged into `main` at `b57ca67`; `T-003`–`T-009` NOT started)
+- **Summary of work:**
+  - Safely fast-forwarded local `main` to `origin/main` (`b57ca67`) without deleting `agent/T-002-orchestration-dry-run`.
+  - Created isolated branch `agent/T-001-project-import-audit` from `main` (`b57ca67`).
+  - Confirmed all 4 uploaded ZIP archives and the original Honeycomb Valley Google AI Studio export were accessible under `/home/antigravity/upload/`.
+  - Imported all **279 files** verbatim with **0 collisions**, **0 overwrites**, and **0 game-source modifications**:
+    - `BSS_01_Core_Source_and_Documentation.zip`: 48 files (config, entry point, 27 `src/` files, 12 `docs/` files)
+    - `BSS_02_Reference_Library.zip`: 219 files (`public/references/` across 16 categories)
+    - `BSS_03_Full_Map_References.zip`: 10 files (`public/references/world-map/full-map/`)
+    - `BSS_04_AudioVisual_Project_Assets.zip`: 2 files (`public/assets/aistudio/`)
+  - Created `docs/IMPORT_INVENTORY.md` with archive SHA-256 hashes, folder/entry-point audit, and verification commands.
+  - Reconciled `TASKS.md` (`T-002` → `DONE` at `b57ca67`, `T-001` → `IN_REVIEW` with PR #3 link), `PROJECT_STATE.json`, and `GEMINI_REPORTS.md` with the verified GitHub state.
+- **Files added/changed:**
+  - 279 imported project/reference files (preserved verbatim: root config/entry files, `src/*`, `docs/*`, `public/*`)
+  - `docs/IMPORT_INVENTORY.md` (added)
+  - `TASKS.md` (reconciled)
+  - `PROJECT_STATE.json` (reconciled)
+  - `GEMINI_REPORTS.md` (this entry)
+- **Branch, commits, and PR:**
+  - Branch: `agent/T-001-project-import-audit` (from `main` `b57ca67`)
+  - Commits: `3c62eff` (`BSS_01`), `f86a25e` (`BSS_02-04`), `50ad39f` (inventory & tracker reconciliation), plus this bridge report commit
+  - PR: https://github.com/bewalf123/-bee-swarm-3d/pull/3
+- **Commands/tests run and actual results (zero game code modified):**
+  - `npm install --no-package-lock` → **FAIL (`ERESOLVE`)**: `esbuild@^0.25.0` vs `vite@8.4.5` optional peer `esbuild@^0.27.0 || ^0.28.0` (original repo uses `bun.lock`).
+  - `npm install --no-package-lock --legacy-peer-deps` → **PASS** (`added 184 packages`, `0 vulnerabilities`; `package.json` & `bun.lock` untouched).
+  - `npm run lint` (`tsc --noEmit`) → **PASS** (exit 0, 0 errors).
+  - `npm run build` (`vite build`) → **PASS** (exit 0, 39 modules transformed in `1.02s`).
+  - `npx tsx --test src/game/core/engine.test.ts src/game/world/worldTerrain.test.ts src/game/player/playerPhysics.test.ts src/game/player/followCamera.test.ts` → **PASS (28/28 tests, `687ms`)**.
+  - Live launch (`npx vite preview --port 4173` + Headless Chrome SwiftShader WebGL) → **PASS** (`HTTP 200`, `1280×720` WebGL canvas, `title` & `?autostart=1` `playing` states visually inspected via screenshots, 0 page errors, 1 minor 404 console error for missing `/favicon.ico`).
+  - `python3 -m unittest discover -s orchestration/tests -v` → **43/45 PASS, 2 FAIL (known false positive)**: `.env.example:4` (`GEMINI_API_KEY="MY_GEMINI_API_KEY"`) matches `env_secret_assignment` in `orchestration/coordinator/security.py`. Zero real secrets exist in any imported file; neither `.env.example` nor `security.py` was modified in T-001.
+- **Visual evidence:** Verified locally rendered screenshots of both `title` and `?autostart=1` (`playing`) views in Headless Chrome (`1280×720`); original 3D Honeycomb Valley world, blocky beekeeper, companion bee, gates, ramps, fields, and HUD render intact.
+- **Remaining risks / follow-ups (out of scope for T-001):**
+  - `npm install` requires `--legacy-peer-deps` on npm 12 (or using `bun install` with `bun.lock`) until a future task reconciles `esbuild` vs `vite` optional peer range.
+  - `orchestration/coordinator/security.py` flags original `.env.example:4` placeholder `"MY_GEMINI_API_KEY"` as a false positive; recommend addressing in a dedicated scoped follow-up rather than altering original `.env.example`.
+  - Missing `/favicon.ico` produces one benign 404 console entry on browser load.
+- **Exact next action:** Stop and await independent review and explicit owner approval on PR #3 before merging, modifying game code, or starting `T-003`.

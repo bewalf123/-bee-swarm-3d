@@ -1,0 +1,350 @@
+import {
+  WORLD_AABB_COLLIDERS,
+  clampToPlayableBounds,
+  sampleGroundHeight,
+} from '../world/worldTerrain';
+
+export interface PlayerPhysicsState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  facingYaw: number;
+  grounded: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  gaitDistance: number;
+}
+
+export interface PlayerMoveInput {
+  forward: number; // -1..1 (+1 = W / Up)
+  right: number; // -1..1 (+1 = D / Right)
+  cameraYaw: number;
+  jumpPressed: boolean;
+  jumpHeld: boolean;
+  respawnPressed: boolean;
+}
+
+export interface PlayerStepEvents {
+  justJumped: boolean;
+  justLanded: boolean;
+  landImpactSpeed: number;
+  justRespawned: boolean;
+  horizontalSpeed: number;
+  distanceMoved: number;
+}
+
+export const PLAYER_PHYSICS_CONFIG = {
+  radius: 0.48,
+  moveSpeed: 10.2,
+  groundAccel: 14.5,
+  airAccel: 5.8,
+  gravity: -30.0,
+  jumpVelocity: 12.6,
+  jumpCutMultiplier: 0.5,
+  coyoteDuration: 0.11,
+  jumpBufferDuration: 0.12,
+  maxStepHeight: 1.05,
+  fallRespawnY: -12.0,
+  defaultSpawn: { x: 0, y: 0, z: 0, facingYaw: Math.PI },
+} as const;
+
+export function createInitialPlayerState(
+  spawnX: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+  spawnZ: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+): PlayerPhysicsState {
+  const clamped = clampToPlayableBounds(spawnX, spawnZ);
+  const groundY = sampleGroundHeight(clamped.x, clamped.z);
+  return {
+    x: clamped.x,
+    y: groundY,
+    z: clamped.z,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    facingYaw: PLAYER_PHYSICS_CONFIG.defaultSpawn.facingYaw,
+    grounded: true,
+    coyoteTimer: PLAYER_PHYSICS_CONFIG.coyoteDuration,
+    jumpBufferTimer: 0,
+    gaitDistance: 0,
+  };
+}
+
+/**
+ * Converts WASD input into a normalized world-space XZ wish direction relative to cameraYaw.
+ * Camera sits at (+sin(yaw), +cos(yaw)) from target, so forward is (-sin(yaw), -cos(yaw)).
+ */
+export function computeCameraRelativeWishDir(
+  forward: number,
+  right: number,
+  cameraYaw: number,
+): { x: number; z: number } {
+  if (forward === 0 && right === 0) {
+    return { x: 0, z: 0 };
+  }
+  const sinY = Math.sin(cameraYaw);
+  const cosY = Math.cos(cameraYaw);
+
+  const fx = -sinY;
+  const fz = -cosY;
+  const rx = cosY;
+  const rz = -sinY;
+
+  let wx = fx * forward + rx * right;
+  let wz = fz * forward + rz * right;
+  const len = Math.hypot(wx, wz);
+  if (len > 1e-6) {
+    wx /= len;
+    wz /= len;
+  }
+  return { x: wx, z: wz };
+}
+
+function resolveStaticObstacles(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+): { x: number; z: number } {
+  let rx = x;
+  let rz = z;
+
+  for (let i = 0; i < WORLD_AABB_COLLIDERS.length; i++) {
+    const box = WORLD_AABB_COLLIDERS[i];
+    const minY = box.minY ?? 0;
+    if (y >= box.maxY || y + 1.8 <= minY) continue;
+
+    const closestX = Math.max(box.minX, Math.min(rx, box.maxX));
+    const closestZ = Math.max(box.minZ, Math.min(rz, box.maxZ));
+    const dx = rx - closestX;
+    const dz = rz - closestZ;
+    const distSq = dx * dx + dz * dz;
+
+    if (distSq < radius * radius) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 1e-5) {
+        const push = radius - dist;
+        rx += (dx / dist) * push;
+        rz += (dz / dist) * push;
+      } else {
+        const penLeft = Math.abs(rx - box.minX);
+        const penRight = Math.abs(box.maxX - rx);
+        const penBack = Math.abs(rz - box.minZ);
+        const penFront = Math.abs(box.maxZ - rz);
+        const minPen = Math.min(penLeft, penRight, penBack, penFront);
+        if (minPen === penLeft) rx = box.minX - radius;
+        else if (minPen === penRight) rx = box.maxX + radius;
+        else if (minPen === penBack) rz = box.minZ - radius;
+        else rz = box.maxZ + radius;
+      }
+    }
+  }
+
+  return clampToPlayableBounds(rx, rz);
+}
+
+export function respawnPlayer(
+  state: PlayerPhysicsState,
+  spawnX: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+  spawnZ: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+): void {
+  const clamped = clampToPlayableBounds(spawnX, spawnZ);
+  state.x = clamped.x;
+  state.z = clamped.z;
+  state.y = sampleGroundHeight(clamped.x, clamped.z);
+  state.vx = 0;
+  state.vy = 0;
+  state.vz = 0;
+  state.facingYaw = PLAYER_PHYSICS_CONFIG.defaultSpawn.facingYaw;
+  state.grounded = true;
+  state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
+  state.jumpBufferTimer = 0;
+}
+
+/**
+ * Launches the player from the Starter Zone Red Cannon up toward the 5-Bee Terrace.
+ */
+export function launchPlayerFromCannon(
+  state: PlayerPhysicsState,
+  vx = 14.5,
+  vy = 25.0,
+  vz = -24.5,
+): void {
+  state.y += 1.2;
+  state.vx = vx;
+  state.vy = vy;
+  state.vz = vz;
+  state.grounded = false;
+  state.coyoteTimer = 0;
+  state.jumpBufferTimer = 0;
+  state.facingYaw = Math.atan2(state.vx, state.vz);
+}
+
+export function shortestAngleDelta(current: number, target: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+export function stepPlayerPhysics(
+  state: PlayerPhysicsState,
+  input: PlayerMoveInput,
+  dt: number,
+  spawnX: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+  spawnZ: number = PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+): PlayerStepEvents {
+  const events: PlayerStepEvents = {
+    justJumped: false,
+    justLanded: false,
+    landImpactSpeed: 0,
+    justRespawned: false,
+    horizontalSpeed: 0,
+    distanceMoved: 0,
+  };
+
+  if (input.respawnPressed) {
+    respawnPlayer(state, spawnX, spawnZ);
+    events.justRespawned = true;
+    return events;
+  }
+
+  if (dt <= 0) {
+    return events;
+  }
+
+  // 1. Update coyote & jump buffer timers
+  if (state.grounded) {
+    state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
+  } else {
+    state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
+  }
+
+  if (input.jumpPressed) {
+    state.jumpBufferTimer = PLAYER_PHYSICS_CONFIG.jumpBufferDuration;
+  } else {
+    state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
+  }
+
+  // 2. Horizontal camera-relative acceleration (preserves airborne cannon momentum when no wish input)
+  const wish = computeCameraRelativeWishDir(
+    input.forward,
+    input.right,
+    input.cameraYaw,
+  );
+  const hasWish = wish.x !== 0 || wish.z !== 0;
+  const targetVx = wish.x * PLAYER_PHYSICS_CONFIG.moveSpeed;
+  const targetVz = wish.z * PLAYER_PHYSICS_CONFIG.moveSpeed;
+  const accel = state.grounded
+    ? PLAYER_PHYSICS_CONFIG.groundAccel
+    : hasWish
+      ? PLAYER_PHYSICS_CONFIG.airAccel
+      : 0.75;
+  const blend = 1 - Math.exp(-accel * dt);
+  state.vx += (targetVx - state.vx) * blend;
+  state.vz += (targetVz - state.vz) * blend;
+
+  if (Math.hypot(state.vx, state.vz) < 0.04 && !hasWish) {
+    state.vx = 0;
+    state.vz = 0;
+  }
+
+  // 3. Execute jump if buffered and within coyote window
+  if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
+    state.vy = PLAYER_PHYSICS_CONFIG.jumpVelocity;
+    state.grounded = false;
+    state.coyoteTimer = 0;
+    state.jumpBufferTimer = 0;
+    events.justJumped = true;
+  }
+
+  if (!input.jumpHeld && state.vy > 3.5 && state.vy < 14.0) {
+    state.vy *= PLAYER_PHYSICS_CONFIG.jumpCutMultiplier;
+  }
+
+  // 4. Axis-separated cliff collision & shared AABB obstacle resolution
+  const startX = state.x;
+  const startZ = state.z;
+  const maxReachableY = state.y + PLAYER_PHYSICS_CONFIG.maxStepHeight;
+
+  const candX = state.x + state.vx * dt;
+  if (sampleGroundHeight(candX, state.z) <= maxReachableY) {
+    state.x = candX;
+  } else {
+    state.vx = 0;
+  }
+
+  const candZ = state.z + state.vz * dt;
+  if (sampleGroundHeight(state.x, candZ) <= maxReachableY) {
+    state.z = candZ;
+  } else {
+    state.vz = 0;
+  }
+
+  const resolved = resolveStaticObstacles(
+    state.x,
+    state.y,
+    state.z,
+    PLAYER_PHYSICS_CONFIG.radius,
+  );
+  if (sampleGroundHeight(resolved.x, resolved.z) <= maxReachableY) {
+    state.x = resolved.x;
+    state.z = resolved.z;
+  }
+
+  // 5. Vertical gravity & ground snapping
+  const groundY = sampleGroundHeight(state.x, state.z);
+  const wasGrounded = state.grounded;
+
+  state.vy += PLAYER_PHYSICS_CONFIG.gravity * dt;
+  state.y += state.vy * dt;
+
+  if (
+    wasGrounded &&
+    !events.justJumped &&
+    state.vy <= 0 &&
+    state.y > groundY &&
+    state.y - groundY <= 0.48
+  ) {
+    state.y = groundY;
+    state.vy = 0;
+    state.grounded = true;
+  } else if (state.y <= groundY) {
+    if (!wasGrounded && state.vy < -2.5) {
+      events.justLanded = true;
+      events.landImpactSpeed = Math.abs(state.vy);
+    }
+    state.y = groundY;
+    state.vy = 0;
+    state.grounded = true;
+  } else {
+    state.grounded = false;
+  }
+
+  if (state.y < PLAYER_PHYSICS_CONFIG.fallRespawnY) {
+    respawnPlayer(state, spawnX, spawnZ);
+    events.justRespawned = true;
+    return events;
+  }
+
+  // 6. Facing rotation & gait distance tracking
+  const dx = state.x - startX;
+  const dz = state.z - startZ;
+  const distMoved = Math.hypot(dx, dz);
+  events.distanceMoved = distMoved;
+  events.horizontalSpeed = distMoved / dt;
+
+  if (state.grounded) {
+    state.gaitDistance += distMoved;
+  }
+
+  if (Math.hypot(wish.x, wish.z) > 0.1) {
+    const desiredYaw = Math.atan2(wish.x, wish.z);
+    const deltaAngle = shortestAngleDelta(state.facingYaw, desiredYaw);
+    state.facingYaw += deltaAngle * (1 - Math.exp(-13 * dt));
+  }
+
+  return events;
+}

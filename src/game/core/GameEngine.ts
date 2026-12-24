@@ -1,0 +1,1085 @@
+import * as THREE from 'three';
+import { GAME_CONFIG } from '../../data/gameConfig';
+import { AudioManager } from './AudioManager';
+import { clampDeltaTime, clampNumber, dampValue } from './loopMath';
+import { createGameRenderer, RendererContext } from './rendererSetup';
+import { InputManager } from './InputManager';
+import { WorldEnvironment } from '../world/WorldEnvironment';
+import {
+  InteractiveLandmarkDef,
+  InteractiveLandmarkKind,
+  findNearestInteractiveLandmark,
+  getZoneNameAt,
+} from '../world/worldTerrain';
+import { PlayerCharacter } from '../player/PlayerCharacter';
+import {
+  FOLLOW_CAMERA_CONFIG,
+  FollowCameraState,
+  clampCameraZoom,
+  createFollowCameraState,
+  stepFollowCamera,
+} from '../player/FollowCamera';
+import {
+  PLAYER_PHYSICS_CONFIG,
+  PlayerPhysicsState,
+  PlayerStepEvents,
+  createInitialPlayerState,
+  launchPlayerFromCannon,
+  respawnPlayer,
+  stepPlayerPhysics,
+} from '../player/playerPhysics';
+import { SaveManager } from '../save/SaveManager';
+import { SaveData } from '../save/saveSchema';
+
+export type GameLifecycleState = 'title' | 'playing' | 'paused';
+
+export type BssDrawerTab =
+  | 'inventory'
+  | 'quests'
+  | 'bees'
+  | 'badges'
+  | 'settings'
+  | 'shop'
+  | 'help';
+
+export interface NearbyInteractionPrompt {
+  landmarkId: string;
+  kind: InteractiveLandmarkKind;
+  title: string;
+  actionText: string;
+}
+
+export interface WorldNotice {
+  title: string;
+  body: string;
+  openDrawerTab?: BssDrawerTab;
+}
+
+export interface StarterChecklistState {
+  claimedHive: boolean;
+  visitedNoobShop: boolean;
+  inspectedFiveBeeGate: boolean;
+  reachedFiveBeeZone: boolean;
+}
+
+export interface EngineHudSnapshot {
+  gameState: GameLifecycleState;
+  honey: number;
+  pollen: number;
+  backpackCapacity: number;
+  unlockedHiveSlots: number;
+  claimedHiveIndex: number | null;
+  beeCount: number;
+  zoneName: string;
+  cameraDistance: number;
+  muted: boolean;
+  hasSavedProgress: boolean;
+  contextLost: boolean;
+  nearbyPrompt: NearbyInteractionPrompt | null;
+  activeNotice: WorldNotice | null;
+  checklist: StarterChecklistState;
+}
+
+export interface GameEngineCallbacks {
+  onSnapshotChange: (snapshot: EngineHudSnapshot) => void;
+}
+
+const _titleLookTarget = new THREE.Vector3(3.5, 4.0, -7.5);
+const _idleEvents: PlayerStepEvents = {
+  justJumped: false,
+  justLanded: false,
+  landImpactSpeed: 0,
+  justRespawned: false,
+  horizontalSpeed: 0,
+  distanceMoved: 0,
+};
+
+export class GameEngine {
+  private readonly container: HTMLElement;
+  private readonly callbacks: GameEngineCallbacks;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly rendererCtx: RendererContext;
+  private readonly worldEnvironment: WorldEnvironment;
+  private readonly playerCharacter: PlayerCharacter;
+  private readonly playerState: PlayerPhysicsState;
+  private readonly followCam: FollowCameraState;
+  private readonly input: InputManager;
+  private readonly saveManager: SaveManager;
+  private readonly audio: AudioManager;
+
+  private gameState: GameLifecycleState = 'title';
+  private currentZoneName = 'Starter Zone';
+  private contextLost = false;
+  private disposed = false;
+  private frameId = 0;
+  private lastTimestamp = 0;
+  private simElapsed = 0;
+
+  private nearbyLandmark: InteractiveLandmarkDef | null = null;
+  private activeNotice: WorldNotice | null = null;
+  private noticeClearTimer = 0;
+  private checklist: StarterChecklistState = {
+    claimedHive: false,
+    visitedNoobShop: false,
+    inspectedFiveBeeGate: false,
+    reachedFiveBeeZone: false,
+  };
+
+  // Pointer drag vs click detection for smooth orbit + Scooper swing
+  private isDragging = false;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private dragMoved = false;
+
+  private resizeObserver: ResizeObserver | null = null;
+  private readonly verificationCamMode: 'hive' | 'topdown' | null = null;
+
+  constructor(
+    container: HTMLElement,
+    initialState: GameLifecycleState,
+    callbacks: GameEngineCallbacks,
+  ) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.gameState = initialState;
+
+    if (typeof window !== 'undefined') {
+      const camParam = new URLSearchParams(window.location.search).get('cam');
+      if (camParam === 'hive' || camParam === 'topdown') {
+        this.verificationCamMode = camParam;
+      }
+    }
+
+    this.saveManager = new SaveManager();
+    const saveState = this.saveManager.getState();
+    this.audio = new AudioManager(saveState.settings.muted);
+    this.input = new InputManager();
+
+    this.checklist.claimedHive = saveState.hive.claimedHiveIndex !== null;
+
+    this.playerState = createInitialPlayerState(
+      saveState.player.position.x,
+      saveState.player.position.z,
+    );
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    if (this.currentZoneName === '5-Bee Zone') {
+      this.checklist.reachedFiveBeeZone = true;
+    }
+
+    const initialZoom = clampCameraZoom(
+      saveState.settings.cameraDistance || FOLLOW_CAMERA_CONFIG.defaultDistance,
+    );
+    this.followCam = createFollowCameraState(
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+      initialZoom,
+    );
+
+    this.scene = new THREE.Scene();
+
+    const width = Math.max(1, container.clientWidth || window.innerWidth);
+    const height = Math.max(1, container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(
+      GAME_CONFIG.camera.fov,
+      width / height,
+      GAME_CONFIG.camera.near,
+      GAME_CONFIG.camera.far,
+    );
+
+    this.rendererCtx = createGameRenderer(
+      container,
+      this.scene,
+      () => {
+        this.contextLost = true;
+        this.emitSnapshot();
+      },
+      () => {
+        this.contextLost = false;
+        this.emitSnapshot();
+        this.renderSingleFrame();
+      },
+    );
+
+    const maxAnisotropy =
+      this.rendererCtx.renderer.capabilities.getMaxAnisotropy();
+    this.worldEnvironment = new WorldEnvironment(
+      this.scene,
+      maxAnisotropy,
+      this.rendererCtx.isSoftwareGl,
+      saveState.hive.claimedHiveIndex,
+    );
+    this.playerCharacter = new PlayerCharacter(
+      this.scene,
+      this.rendererCtx.isSoftwareGl,
+    );
+    const fillRatio =
+      saveState.equipment.backpackCapacity > 0
+        ? saveState.economy.pollen / saveState.equipment.backpackCapacity
+        : 0;
+    this.playerCharacter.setPollenFillRatio(fillRatio);
+    this.playerCharacter.sync(this.playerState, _idleEvents, 0.016, 0);
+
+    if (!this.rendererCtx.isSoftwareGl) {
+      this.rendererCtx.renderer.compile(this.scene, this.camera);
+    }
+
+    this.nearbyLandmark = findNearestInteractiveLandmark(
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+    );
+    this.applyCameraPosition(1);
+    this.attachEvents();
+    this.syncBodyState();
+    this.emitSnapshot();
+
+    this.renderSingleFrame();
+    this.lastTimestamp = performance.now();
+    this.scheduleNextTick();
+  }
+
+  private attachEvents(): void {
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('blur', this.handleWindowBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+
+    const dom = this.rendererCtx.renderer.domElement;
+    dom.addEventListener('pointerdown', this.handlePointerDown);
+    dom.addEventListener('contextmenu', this.handleContextMenu);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    dom.addEventListener('wheel', this.handleWheel, { passive: false });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  private detachEvents(): void {
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
+
+    const dom = this.rendererCtx.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.handlePointerDown);
+    dom.removeEventListener('contextmenu', this.handleContextMenu);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    dom.removeEventListener('wheel', this.handleWheel);
+
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+  }
+
+  private handleContextMenu = (event: MouseEvent): void => {
+    if (this.gameState === 'playing') {
+      event.preventDefault();
+    }
+  };
+
+  private handleWindowBlur = (): void => {
+    this.isDragging = false;
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.isDragging = false;
+    } else {
+      this.lastTimestamp = performance.now();
+    }
+  };
+
+  private handleResize = (): void => {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(
+      1,
+      this.container.clientHeight || window.innerHeight,
+    );
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.rendererCtx.renderer.setSize(width, height);
+    if (this.gameState === 'paused') {
+      this.renderSingleFrame();
+    }
+  };
+
+  private handlePointerDown = (event: PointerEvent): void => {
+    if (this.gameState !== 'playing') return;
+    if (event.button !== 0 && event.button !== 2) return;
+    this.isDragging = true;
+    this.dragMoved = false;
+    this.pointerDownX = event.clientX;
+    this.pointerDownY = event.clientY;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+  };
+
+  private handlePointerMove = (event: PointerEvent): void => {
+    if (!this.isDragging || this.gameState !== 'playing') return;
+    const dx = event.clientX - this.lastPointerX;
+    const dy = event.clientY - this.lastPointerY;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+
+    if (
+      Math.hypot(
+        event.clientX - this.pointerDownX,
+        event.clientY - this.pointerDownY,
+      ) > 5
+    ) {
+      this.dragMoved = true;
+    }
+
+    this.followCam.targetYaw -= dx * 0.0068;
+    this.followCam.targetPitch = clampNumber(
+      this.followCam.targetPitch + dy * 0.0046,
+      FOLLOW_CAMERA_CONFIG.minPitch,
+      FOLLOW_CAMERA_CONFIG.maxPitch,
+    );
+  };
+
+  private handlePointerUp = (event: PointerEvent): void => {
+    if (
+      this.isDragging &&
+      !this.dragMoved &&
+      event.button === 0 &&
+      this.gameState === 'playing'
+    ) {
+      this.triggerScooperSwing();
+    }
+    this.isDragging = false;
+  };
+
+  private handleWheel = (event: WheelEvent): void => {
+    if (this.gameState !== 'playing') return;
+    event.preventDefault();
+    this.setCameraDistance(
+      this.followCam.desiredDistance + event.deltaY * 0.009,
+    );
+  };
+
+  public setCameraDistance(distance: number): void {
+    const clamped = clampCameraZoom(distance);
+    this.followCam.desiredDistance = clamped;
+    this.saveManager.update((draft) => {
+      draft.settings.cameraDistance = Number(clamped.toFixed(2));
+    });
+    this.emitSnapshot();
+  }
+
+  public triggerScooperSwing(): void {
+    if (this.gameState !== 'playing') return;
+    this.playerCharacter.triggerScooperSwing();
+    this.audio.playUiClick(1.22);
+  }
+
+  private buildPrompt(
+    landmark: InteractiveLandmarkDef | null,
+    save: SaveData,
+  ): NearbyInteractionPrompt | null {
+    if (!landmark) return null;
+    if (landmark.kind === 'hive_pad') {
+      const idx = landmark.hiveIndex ?? 0;
+      if (save.hive.claimedHiveIndex === null) {
+        return {
+          landmarkId: landmark.id,
+          kind: landmark.kind,
+          title: `Hive #${idx + 1}`,
+          actionText: `Claim Hive #${idx + 1}`,
+        };
+      }
+      if (save.hive.claimedHiveIndex === idx) {
+        return {
+          landmarkId: landmark.id,
+          kind: landmark.kind,
+          title: `Your Hive #${idx + 1}`,
+          actionText: 'Inspect Your Hive',
+        };
+      }
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: `Hive #${idx + 1}`,
+        actionText: 'Already Claimed Another Hive',
+      };
+    }
+
+    if (landmark.kind === 'black_bear') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Black Bear',
+        actionText: 'Talk to Black Bear',
+      };
+    }
+    if (
+      landmark.kind === 'mother_bear' ||
+      landmark.kind === 'brown_bear' ||
+      landmark.kind === 'panda_bear' ||
+      landmark.kind === 'science_bear' ||
+      landmark.kind === 'polar_bear' ||
+      landmark.kind === 'dapper_bear' ||
+      landmark.kind === 'spirit_bear' ||
+      landmark.kind === 'onett'
+    ) {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: `Talk to ${landmark.title}`,
+      };
+    }
+    if (
+      landmark.kind === 'noob_shop' ||
+      landmark.kind === 'pro_shop' ||
+      landmark.kind === 'mountain_top_shop'
+    ) {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: `Inspect ${landmark.title}`,
+      };
+    }
+    if (landmark.kind === 'honey_dispenser') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Honey Dispenser',
+        actionText: 'Check Honey Dispenser',
+      };
+    }
+    if (landmark.kind === 'red_cannon') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Red Cannon',
+        actionText: 'Fire Red Cannon',
+      };
+    }
+    if (landmark.kind === 'blue_cannon') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Blue Cannon',
+        actionText: 'Fire Blue Cannon',
+      };
+    }
+    if (landmark.kind === 'yellow_cannon') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Yellow Cannon',
+        actionText: 'Fire Yellow Cannon',
+      };
+    }
+    if (landmark.kind === 'slingshot') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Slingshot',
+        actionText: 'Launch Slingshot',
+      };
+    }
+    if (landmark.kind === 'ticket_tent') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Ticket Shop',
+        actionText: 'Inspect Ticket Shop',
+      };
+    }
+    if (landmark.kind === 'leaderboard') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: 'Global Top Honeymakers',
+        actionText: 'View Leaderboard',
+      };
+    }
+    if (landmark.kind === 'portal') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: 'Inspect Portal',
+      };
+    }
+    if (landmark.kind === 'bee_gate') {
+      const req = landmark.requiredBees ?? 5;
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: `Inspect ${req}-Bee Gate`,
+      };
+    }
+    return null;
+  }
+
+  public triggerNearbyInteraction(): WorldNotice | null {
+    if (this.gameState !== 'playing' || !this.nearbyLandmark) return null;
+    const landmark = this.nearbyLandmark;
+    const save = this.saveManager.getState();
+    let notice: WorldNotice | null = null;
+
+    if (landmark.kind === 'hive_pad') {
+      const idx = landmark.hiveIndex ?? 0;
+      if (save.hive.claimedHiveIndex === null) {
+        this.saveManager.update((draft) => {
+          draft.hive.claimedHiveIndex = idx;
+          if (draft.hive.bees.length === 0) {
+            draft.hive.bees.push({
+              instanceId: 'starter_basic_bee_1',
+              beeTypeId: 'basic',
+              slotIndex: 0,
+              level: 1,
+              bond: 0,
+              energy: 20,
+              gifted: false,
+              mutationId: null,
+            });
+          }
+        });
+        this.saveManager.save();
+        this.worldEnvironment.setClaimedHive(idx);
+        this.checklist.claimedHive = true;
+        this.audio.playStartChime();
+        notice = {
+          title: `Claimed Hive #${idx + 1}!`,
+          body: 'Your 25-slot hive is now active with your starter Basic Bee in Slot #1.',
+          openDrawerTab: 'bees',
+        };
+      } else if (save.hive.claimedHiveIndex === idx) {
+        this.audio.playUiClick(1.1);
+        notice = {
+          title: `Your Hive #${idx + 1}`,
+          body: `${save.hive.bees.length} / ${save.hive.unlockedSlots} honeycomb slots occupied.`,
+          openDrawerTab: 'bees',
+        };
+      } else {
+        this.audio.playUiClick(0.8);
+        notice = {
+          title: `Hive #${idx + 1}`,
+          body: `You already claimed Hive #${save.hive.claimedHiveIndex + 1} in the Six-Hive Row.`,
+        };
+      }
+    } else if (landmark.kind === 'black_bear') {
+      this.audio.playUiClick(1.05);
+      notice = {
+        title: 'Black Bear',
+        body:
+          save.hive.claimedHiveIndex === null
+            ? 'Welcome to Honeycomb Valley! Head to the golden Six-Hive Row behind you to claim your first Hive, then inspect the Noob Shop and 5-Bee Gate.'
+            : 'Great work claiming your Hive! Explore the 5 Starter Fields, check out the Noob Shop, and climb the bright yellow ramp to see the 5-Bee Gate.',
+        openDrawerTab: 'quests',
+      };
+    } else if (landmark.kind === 'noob_shop') {
+      this.checklist.visitedNoobShop = true;
+      this.audio.playUiClick(1.12);
+      notice = {
+        title: 'Noob Shop',
+        body: 'Noob Bear stocks starter Collectors and Backpacks. Equipment purchasing unlocks once pollen harvesting opens in Stage 3.',
+        openDrawerTab: 'shop',
+      };
+    } else if (landmark.kind === 'honey_dispenser') {
+      this.audio.playSaveChime();
+      notice = {
+        title: 'Honey Dispenser',
+        body: 'Dispenses free bonus Honey once per hour after your hive economy goes live in Stage 4.',
+      };
+    } else if (landmark.kind === 'red_cannon') {
+      launchPlayerFromCannon(this.playerState, 14.5, 25.0, -24.5);
+      this.audio.playJump();
+      notice = {
+        title: 'Red Cannon Fired!',
+        body: 'Launching across the Starter Meadow toward the 5-Bee Terrace!',
+      };
+    } else if (landmark.kind === 'blue_cannon') {
+      launchPlayerFromCannon(this.playerState, 24.0, 25.0, -14.0);
+      this.audio.playJump();
+      notice = {
+        title: 'Blue Cannon Fired!',
+        body: 'Soaring East across the mountain toward Mountain Top!',
+      };
+    } else if (landmark.kind === 'yellow_cannon') {
+      launchPlayerFromCannon(this.playerState, -22.0, 23.0, -12.0);
+      this.audio.playJump();
+      notice = {
+        title: 'Yellow Cannon Fired!',
+        body: 'Launching West from Science Bear terrace!',
+      };
+    } else if (landmark.kind === 'slingshot') {
+      launchPlayerFromCannon(this.playerState, -4.0, 18.0, -18.0);
+      this.audio.playJump();
+      notice = {
+        title: 'Slingshot Launched!',
+        body: 'Flinging across Blue Flower Field toward the 5-Bee Terrace!',
+      };
+    } else if (landmark.kind === 'pro_shop' || landmark.kind === 'mountain_top_shop') {
+      this.audio.playUiClick(1.1);
+      notice = {
+        title: landmark.title,
+        body: `Mid-game & endgame collectors, backpacks, and gear unlock here as your hive grows.`,
+        openDrawerTab: 'shop',
+      };
+    } else if (
+      landmark.kind === 'mother_bear' ||
+      landmark.kind === 'brown_bear' ||
+      landmark.kind === 'panda_bear' ||
+      landmark.kind === 'science_bear' ||
+      landmark.kind === 'polar_bear' ||
+      landmark.kind === 'dapper_bear' ||
+      landmark.kind === 'spirit_bear' ||
+      landmark.kind === 'onett'
+    ) {
+      this.audio.playUiClick(1.06);
+      notice = {
+        title: landmark.title,
+        body: `${landmark.title} oversees quests and upgrades in this wing of the mountain.`,
+        openDrawerTab: 'quests',
+      };
+    } else if (landmark.kind === 'portal') {
+      this.audio.playUiClick(1.15);
+      notice = {
+        title: landmark.title,
+        body: 'Leads to separate instanced fields off the main overworld (coming in later stages).',
+      };
+    } else if (landmark.kind === 'ticket_tent') {
+      this.audio.playUiClick(1.08);
+      notice = {
+        title: 'Ticket Tent',
+        body: 'Spend Tickets here for special Event Bees and boosts once the full economy launches.',
+      };
+    } else if (landmark.kind === 'leaderboard') {
+      this.audio.playUiClick(1.0);
+      notice = {
+        title: 'Global Top Honeymakers',
+        body: `Your current Honey: ${Math.round(save.economy.honey).toLocaleString()}. Claim a hive and gather pollen in upcoming fields to climb the board!`,
+      };
+    } else if (landmark.kind === 'bee_gate') {
+      const req = landmark.requiredBees ?? 5;
+      if (req === 5) {
+        this.checklist.inspectedFiveBeeGate = true;
+      }
+      this.audio.playUiClick(0.95);
+      notice = {
+        title: landmark.title,
+        body: `Requires ${req} Bees in your Hive (Current: ${save.hive.bees.length}/${req}). You can preview the mountain terraces freely during Stage 1 exploration!`,
+      };
+    }
+
+    if (notice) {
+      this.activeNotice = notice;
+      this.noticeClearTimer = 5.5;
+      this.syncBodyState();
+      this.emitSnapshot();
+    }
+    return notice;
+  }
+
+  public clearActiveNotice(): void {
+    if (!this.activeNotice) return;
+    this.activeNotice = null;
+    this.noticeClearTimer = 0;
+    this.emitSnapshot();
+  }
+
+  private syncBodyState(): void {
+    if (typeof document !== 'undefined') {
+      const claimedHiveIndex = this.saveManager.getState().hive.claimedHiveIndex;
+      document.body.dataset.state = this.gameState;
+      document.body.dataset.zone = this.currentZoneName;
+      document.body.dataset.hive =
+        claimedHiveIndex === null ? 'unclaimed' : String(claimedHiveIndex + 1);
+      document.body.dataset.player = `${this.playerState.x.toFixed(2)},${this.playerState.y.toFixed(2)},${this.playerState.z.toFixed(2)}`;
+    }
+  }
+
+  public getSnapshot(): EngineHudSnapshot {
+    const save: SaveData = this.saveManager.getState();
+    return {
+      gameState: this.gameState,
+      honey: Math.round(save.economy.honey),
+      pollen: Math.round(save.economy.pollen),
+      backpackCapacity: Math.round(save.equipment.backpackCapacity),
+      unlockedHiveSlots: save.hive.unlockedSlots,
+      claimedHiveIndex: save.hive.claimedHiveIndex,
+      beeCount: save.hive.bees.length,
+      zoneName: this.currentZoneName,
+      cameraDistance: Number(this.followCam.desiredDistance.toFixed(1)),
+      muted: this.audio.isMuted(),
+      hasSavedProgress: this.saveManager.hasSavedProgress(),
+      contextLost: this.contextLost,
+      nearbyPrompt: this.buildPrompt(this.nearbyLandmark, save),
+      activeNotice: this.activeNotice,
+      checklist: { ...this.checklist },
+    };
+  }
+
+  private emitSnapshot(): void {
+    this.callbacks.onSnapshotChange(this.getSnapshot());
+  }
+
+  public setGameState(nextState: GameLifecycleState): void {
+    if (this.disposed || this.gameState === nextState) return;
+    const prevState = this.gameState;
+    this.gameState = nextState;
+    this.isDragging = false;
+    this.input.clearAll();
+    this.syncBodyState();
+
+    if (nextState === 'playing') {
+      if (prevState === 'title') {
+        this.audio.playStartChime();
+        this.followCam.targetYaw = 0;
+        this.followCam.currentYaw = 0;
+        this.followCam.targetPitch = FOLLOW_CAMERA_CONFIG.defaultPitch;
+        this.followCam.currentPitch = FOLLOW_CAMERA_CONFIG.defaultPitch;
+        stepFollowCamera(
+          this.followCam,
+          this.playerState.x,
+          this.playerState.y,
+          this.playerState.z,
+          1,
+        );
+      } else {
+        this.audio.playUiClick(1.1);
+      }
+      this.lastTimestamp = performance.now();
+    } else if (nextState === 'paused') {
+      this.audio.playUiClick(0.85);
+      if (typeof document !== 'undefined' && document.pointerLockElement) {
+        document.exitPointerLock?.();
+      }
+    } else if (nextState === 'title') {
+      this.audio.playUiClick(0.9);
+      this.activeNotice = null;
+    }
+
+    this.emitSnapshot();
+  }
+
+  public respawnPlayerNow(): void {
+    const spawn = this.saveManager.getState().player.spawnPosition;
+    respawnPlayer(this.playerState, spawn.x, spawn.z);
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    this.nearbyLandmark = findNearestInteractiveLandmark(
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+    );
+    this.playerCharacter.sync(
+      this.playerState,
+      { ..._idleEvents, justRespawned: true },
+      0.016,
+      this.simElapsed,
+    );
+    this.followCam.targetYaw = 0;
+    this.audio.playRespawn();
+    this.syncBodyState();
+    this.emitSnapshot();
+    if (this.gameState === 'paused') {
+      this.setGameState('playing');
+    }
+  }
+
+  public saveProgress(): boolean {
+    this.saveManager.update((draft) => {
+      draft.player.position = {
+        x: Number(this.playerState.x.toFixed(2)),
+        y: Number(this.playerState.y.toFixed(2)),
+        z: Number(this.playerState.z.toFixed(2)),
+      };
+    });
+    const ok = this.saveManager.save();
+    if (ok) {
+      this.audio.playSaveChime();
+    }
+    this.emitSnapshot();
+    return ok;
+  }
+
+  public resetProgress(): void {
+    const fresh = this.saveManager.reset();
+    respawnPlayer(
+      this.playerState,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+    );
+    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z);
+    this.nearbyLandmark = findNearestInteractiveLandmark(
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+    );
+    this.worldEnvironment.setClaimedHive(null);
+    this.checklist = {
+      claimedHive: false,
+      visitedNoobShop: false,
+      inspectedFiveBeeGate: false,
+      reachedFiveBeeZone: false,
+    };
+    this.activeNotice = null;
+    this.playerCharacter.setPollenFillRatio(0);
+    this.playerCharacter.sync(
+      this.playerState,
+      _idleEvents,
+      0.016,
+      this.simElapsed,
+    );
+    this.followCam.desiredDistance = clampCameraZoom(
+      fresh.settings.cameraDistance || FOLLOW_CAMERA_CONFIG.defaultDistance,
+    );
+    this.audio.setMuted(fresh.settings.muted);
+    this.audio.playUiClick(0.75);
+    this.syncBodyState();
+    this.emitSnapshot();
+  }
+
+  public toggleMute(): void {
+    const nextMuted = !this.audio.isMuted();
+    this.audio.setMuted(nextMuted);
+    this.saveManager.update((draft) => {
+      draft.settings.muted = nextMuted;
+    });
+    this.saveManager.save();
+    if (!nextMuted) {
+      this.audio.playUiClick(1.0);
+    }
+    this.emitSnapshot();
+  }
+
+  private applyCameraPosition(dt: number): void {
+    if (this.verificationCamMode === 'hive' && this.gameState === 'playing') {
+      // Exact Hive-Roof North-facing panorama matching bss-hive-roof-4k-panorama.png
+      this.camera.position.set(2.0, 16.5, 27.5);
+      _titleLookTarget.set(3.5, 8.2, -46.0);
+      this.camera.lookAt(_titleLookTarget);
+      return;
+    }
+    if (this.verificationCamMode === 'topdown' && this.gameState === 'playing') {
+      // High overhead orthographic-like view centered on the full calibrated overworld
+      this.camera.position.set(22.0, 225.0, -40.0);
+      _titleLookTarget.set(22.0, 0.0, -40.5);
+      this.camera.lookAt(_titleLookTarget);
+      return;
+    }
+
+    if (this.gameState === 'title') {
+      // Frame calibrated Starter Meadow cleanly in front of the Six-Hive Row:
+      // Dandelion, Mushroom, bright yellow 0->5 ramp, 5-Bee Terrace, Noob Shop, and Mountain Top
+      // fill center-right while azure sky stays open in upper-left behind Title & Play CTA
+      const isPortrait = this.camera.aspect < 1;
+      const sway = Math.sin(this.simElapsed * 0.22);
+      const camX = (isPortrait ? 10.0 : 19.5) + sway * 2.8;
+      const camY = isPortrait ? 13.5 : 11.4;
+      const camZ = (isPortrait ? 6.5 : 5.2) + Math.cos(this.simElapsed * 0.18) * 1.2;
+
+      this.camera.position.set(
+        dampValue(this.camera.position.x, camX, dt >= 1 ? 100 : 3.2, dt),
+        dampValue(this.camera.position.y, camY, dt >= 1 ? 100 : 3.2, dt),
+        dampValue(this.camera.position.z, camZ, dt >= 1 ? 100 : 3.2, dt),
+      );
+      _titleLookTarget.set(
+        isPortrait ? 4.0 : 3.5,
+        isPortrait ? 6.5 : 6.4,
+        isPortrait ? -38.0 : -40.0,
+      );
+      this.camera.lookAt(_titleLookTarget);
+      return;
+    }
+
+    stepFollowCamera(
+      this.followCam,
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+      dt,
+    );
+    this.camera.position.set(
+      this.followCam.positionX,
+      this.followCam.positionY,
+      this.followCam.positionZ,
+    );
+    this.camera.lookAt(
+      this.followCam.targetX,
+      this.followCam.targetY,
+      this.followCam.targetZ,
+    );
+  }
+
+  private renderSingleFrame(): void {
+    if (this.disposed || this.contextLost) return;
+    this.rendererCtx.renderer.render(this.scene, this.camera);
+  }
+
+  private afterDraw(cb: () => void): void {
+    if (this.disposed) return;
+    const gl = this.rendererCtx.renderer.getContext() as WebGL2RenderingContext;
+    if (typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (this.disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          this.frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.frameId = window.setTimeout(cb, 80);
+        }
+      };
+      this.frameId = window.setTimeout(poll, 5);
+    } else {
+      this.frameId = window.setTimeout(cb, 90);
+    }
+  }
+
+  private scheduleNextTick(): void {
+    if (this.disposed) return;
+    if (this.rendererCtx.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = window.requestAnimationFrame(this.tick);
+    }
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const rawDt = (now - this.lastTimestamp) / 1000;
+    this.lastTimestamp = now;
+    const dt = clampDeltaTime(rawDt);
+
+    if (this.gameState !== 'paused' && !this.contextLost) {
+      this.simElapsed += dt;
+
+      if (this.noticeClearTimer > 0) {
+        this.noticeClearTimer -= dt;
+        if (this.noticeClearTimer <= 0 && this.activeNotice) {
+          this.activeNotice = null;
+          this.emitSnapshot();
+        }
+      }
+
+      if (this.gameState === 'title') {
+        this.playerCharacter.sync(
+          this.playerState,
+          _idleEvents,
+          dt,
+          this.simElapsed,
+        );
+      } else {
+        // Optional keyboard camera orbit (Q/C)
+        const camTurn = this.input.getCameraTurnAxis();
+        if (camTurn !== 0) {
+          this.followCam.targetYaw += camTurn * 2.1 * dt;
+        }
+
+        if (this.input.consumeSwingPressed()) {
+          this.triggerScooperSwing();
+        }
+
+        const axes = this.input.getMoveAxes();
+        const spawn = this.saveManager.getState().player.spawnPosition;
+        const events = stepPlayerPhysics(
+          this.playerState,
+          {
+            forward: axes.forward,
+            right: axes.right,
+            cameraYaw: this.followCam.currentYaw,
+            jumpPressed: this.input.consumeJumpPressed(),
+            jumpHeld: this.input.isJumpHeld(),
+            respawnPressed: this.input.consumeRespawnPressed(),
+          },
+          dt,
+          spawn.x,
+          spawn.z,
+        );
+
+        const stepSound = this.playerCharacter.sync(
+          this.playerState,
+          events,
+          dt,
+          this.simElapsed,
+        );
+
+        if (events.justJumped) this.audio.playJump();
+        if (events.justLanded) this.audio.playLand(events.landImpactSpeed);
+        if (events.justRespawned) this.audio.playRespawn();
+        if (stepSound) this.audio.playFootstep();
+
+        let snapshotDirty = false;
+
+        const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z);
+        if (nextZone !== this.currentZoneName) {
+          this.currentZoneName = nextZone;
+          if (nextZone === '5-Bee Zone' && !this.checklist.reachedFiveBeeZone) {
+            this.checklist.reachedFiveBeeZone = true;
+          }
+          snapshotDirty = true;
+        }
+
+        const nextNearby = findNearestInteractiveLandmark(
+          this.playerState.x,
+          this.playerState.y,
+          this.playerState.z,
+        );
+        if (nextNearby?.id !== this.nearbyLandmark?.id) {
+          this.nearbyLandmark = nextNearby;
+          snapshotDirty = true;
+        }
+
+        if (this.input.consumeInteractPressed() && this.nearbyLandmark) {
+          this.triggerNearbyInteraction();
+          snapshotDirty = false; // already emitted
+        }
+
+        if (snapshotDirty) {
+          this.emitSnapshot();
+        }
+        this.syncBodyState();
+      }
+
+      this.worldEnvironment.update(
+        dt,
+        this.simElapsed,
+        this.playerState.x,
+        this.playerState.y,
+        this.playerState.z,
+        this.playerState.facingYaw,
+      );
+
+      this.applyCameraPosition(dt);
+      this.renderSingleFrame();
+    }
+
+    this.scheduleNextTick();
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    window.cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    this.detachEvents();
+    this.input.dispose();
+    this.playerCharacter.dispose(this.scene);
+    this.worldEnvironment.dispose(this.scene);
+    this.rendererCtx.dispose();
+    this.audio.dispose();
+  }
+}
