@@ -307,12 +307,18 @@ export class FlowerFieldSystem {
         const colorRoll = rng();
         const sizeRoll = rng();
 
-        if (
+        const outsideRect =
           tileMinX < g.minX - 1e-6 ||
           tileMaxX > g.maxX + 1e-6 ||
           tileMinZ < g.minZ - 1e-6 ||
-          tileMaxZ > g.maxZ + 1e-6
-        ) {
+          tileMaxZ > g.maxZ + 1e-6;
+        const outsideCircle =
+          g.shape === 'circle' &&
+          Math.hypot(
+            Math.max(0, Math.abs(cx - (g.minX + g.maxX) * 0.5) + halfW),
+            Math.max(0, Math.abs(cz - (g.minZ + g.maxZ) * 0.5) + halfD),
+          ) > (g.radiusWu ?? Math.min(g.widthWu, g.depthWu) * 0.5) + 1e-6;
+        if (outsideRect || outsideCircle) {
           excludedCount++;
           continue;
         }
