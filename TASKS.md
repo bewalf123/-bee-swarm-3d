@@ -3,7 +3,7 @@
 Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` before acting.
 
 ## T-001 — Import and audit the existing Honeycomb Valley project
-- **Status:** READY
+- **Status:** IN_REVIEW
 - **Owner authorization:** APPROVED to begin on 2026-12-24. Antigravity may start this task autonomously.
 - **Goal:** Locate and import the user's existing Google AI Studio export and all four prepared asset/reference packages into this repository without losing or rewriting any existing work.
 - **Acceptance criteria:**
@@ -15,12 +15,12 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
   - Verify that the imported project can be installed, built, and launched, if its dependencies and environment permit.
 - **Scope:** Import, inspect, document, and validate only. Do not redesign or rewrite gameplay.
 - **Out of scope:** Rebuilding the map, replacing assets, changing game mechanics, large refactors, or releasing.
-- **Evidence:** Inventory, exact commands and outputs, launch/build result, screenshots of the running existing game if possible.
-- **Branch:** Create `agent/T-001-project-import-audit`; do not commit directly to `main`.
-- **Next:** Report blockers if the archives are not accessible. Do not fabricate an import or invent file contents.
+- **Evidence:** Inventory (`docs/IMPORT_INVENTORY.md`), exact commands and outputs, launch/build result, screenshots of the running existing game.
+- **Branch:** `agent/T-001-project-import-audit`; never push directly to `main`.
+- **Next:** Submit PR for independent review and await owner approval before merging or starting any game modifications or T-003.
 
 ## T-002 — Implement safe orchestration dry-run foundation
-- **Status:** IN_REVIEW
+- **Status:** DONE
 - **Owner authorization:** APPROVED to implement the orchestration foundation; model API calls and autonomous game-code writes are NOT yet authorized by this task.
 - **Goal:** Build a small, testable coordinator package in `orchestration/` that validates task/message envelopes, task state transitions, leases, and run limits in dry-run mode.
 - **Acceptance criteria:**
@@ -35,6 +35,6 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 - **Scope:** Orchestration package and its tests/docs only.
 - **Out of scope:** Calling OpenAI/Gemini APIs, modifying game source/assets, production deployment, automatic merge, release, or granting broad credentials.
 - **Evidence:** PR, test output, dry-run output, changed-file list, security notes.
-- **Branch:** `agent/T-002-orchestration-dry-run`; never push to `main`.
-- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/2 (stacked on PR #1 `agent/orchestration-foundation`)
-- **Next:** Awaiting independent review in `CHATGPT_REVIEW.md` and owner approval before any merge or API integration.
+- **Branch:** `agent/T-002-orchestration-dry-run` (preserved; merged into `main` at `b57ca67`).
+- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/2 (merged into `main` via commit `b57ca67` on 2026-12-24).
+- **Next:** Complete. Do not start T-003 through T-009 without separate owner authorization.
