@@ -199,3 +199,8 @@ Append dated, factual progress reports here. Never claim work or tests that were
 - **Tests added/updated:** full 18-field population/bounds checks, Stump circular-boundary checks, upper/Ant field deterministic harvest/regrowth checks, gate threshold boundary checks, and locked/unlocked traversal checks. These are authored but not yet run in CI.
 - **Not yet verified:** lint, build, complete test suite, secret scan, browser screenshots, field visual inspection, gate bypass/collision traversal and full-world performance. No success is claimed until CI/browser verification completes.
 - **Next:** open PR for CI and independent review; resolve all failing checks before merge. No deployment or release.
+
+
+- **CI correction (2026-12-24):** The first PR #9 check run failed TypeScript validation because the new harvest/regrowth test did not narrow a nullable harvest result. Added an explicit non-null assertion; the corrected head is `683cb5d21a54718a2db9d2bbd5529917e812c756`. A fresh workflow run was queued for that head at the time of this report. Earlier cancelled/older runs are not evidence of success.
+- **CI coverage limitation:** The repository's current guarded workflow runs Python orchestration tests, secret scan, `npm run lint` (TypeScript typecheck), and `npm run build`; it does not execute the TypeScript `.test.ts` game tests. Full game tests therefore still require a dedicated test command/run before merge.
+- **Gate collision refinement:** Each of the seven gates now has a center barrier plus two pillar collision pieces (21 pieces total) to close gaps around the barrier plane. Exact map-level alternate-route/bypass validation remains unverified pending browser playtesting.
