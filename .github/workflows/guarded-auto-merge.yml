@@ -1,0 +1,147 @@
+name: CI and guarded auto-merge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.event.review.pull_request_url }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Tests and security
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run orchestration unit tests
+        if: hashFiles('orchestration/tests/**/*.py') != ''
+        run: python -m unittest discover -s orchestration/tests -v
+
+      - name: Run complete secret scan
+        if: hashFiles('orchestration/coordinator/security.py') != ''
+        run: python -m orchestration.coordinator.cli scan-secrets --root .
+
+      - name: Set up Node
+        if: hashFiles('package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Node dependencies
+        if: hashFiles('package.json') != ''
+        run: npm install --no-package-lock --legacy-peer-deps
+
+      - name: TypeScript validation
+        if: hashFiles('package.json') != ''
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.lint ? 0 : 1)"; then
+            npm run lint
+          else
+            echo "No lint script defined; skipping."
+          fi
+
+      - name: Production build
+        if: hashFiles('package.json') != ''
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.build ? 0 : 1)"; then
+            npm run build
+          else
+            echo "No build script defined; skipping."
+          fi
+
+  merge:
+    name: Merge after checks and independent approval
+    needs: checks
+    if: >-
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.base.ref == 'main' &&
+      startsWith(github.event.pull_request.head.ref, 'agent/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Verify current-head independent approval and merge
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr || pr.state !== "open" || pr.draft) {
+              core.notice("PR is not open and ready; skipping.");
+              return;
+            }
+
+            const { data: reviews } = await github.rest.pulls.listReviews({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100
+            });
+
+            // Only the latest review by each reviewer counts. It must approve
+            // the exact current head commit and must not be authored by the PR author.
+            const latestByReviewer = new Map();
+            for (const review of reviews) {
+              const login = review.user?.login;
+              if (!login) continue;
+              const previous = latestByReviewer.get(login);
+              if (!previous || new Date(review.submitted_at || 0) >= new Date(previous.submitted_at || 0)) {
+                latestByReviewer.set(login, review);
+              }
+            }
+
+            const approved = [...latestByReviewer.values()].some(review =>
+              review.state === "APPROVED" &&
+              review.commit_id === pr.head.sha &&
+              review.user?.login !== pr.user?.login
+            );
+
+            if (!approved) {
+              core.notice("No independent APPROVED review for the current PR head; merge blocked.");
+              return;
+            }
+
+            // Re-read PR to avoid merging a stale head after the review/check run.
+            const { data: current } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number
+            });
+            if (current.state !== "open" || current.draft || current.head.sha !== pr.head.sha ||
+                current.base.ref !== "main" || !current.head.ref.startsWith("agent/")) {
+              core.setFailed("PR changed or no longer satisfies merge policy; refusing to merge.");
+              return;
+            }
+
+            const { data: result } = await github.rest.pulls.merge({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              sha: pr.head.sha,
+              merge_method: "merge"
+            });
+            if (!result.merged) {
+              core.setFailed("GitHub did not confirm the merge.");
+              return;
+            }
+            core.notice(`Merged PR #${pr.number} at ${result.sha}`);
