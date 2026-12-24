@@ -117,10 +117,13 @@ function resolveStaticObstacles(
 
   for (let i = 0; i < totalCount; i++) {
     const isGate = i >= staticCount;
+    if (
+      isGate &&
+      beeCount >= PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount].requiredBees
+    ) continue;
     const box = isGate
       ? PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount]
       : WORLD_AABB_COLLIDERS[i];
-    if (isGate && beeCount >= box.requiredBees) continue;
 
     const minY = box.minY ?? 0;
     if (y >= box.maxY || y + 1.8 <= minY) continue;
