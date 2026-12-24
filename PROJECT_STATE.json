@@ -3,7 +3,7 @@
   "repository": "bewalf123/-bee-swarm-3d",
   "default_branch": "main",
   "verified_main_commit": "e0b4354788ed010c143d006721a28aa1cfd58dc8",
-  "project_status": "t004_specification_prepared_owner_mapping_approved",
+  "project_status": "t004_implementation_in_progress",
   "autonomy": "autonomous_task_execution_release_requires_owner_approval",
   "current_task": "T-004",
   "completed_tasks": [
@@ -33,7 +33,7 @@
     "Do not merge or release without explicit owner approval.",
     "Never commit credentials or secrets."
   ],
-  "next_action": "Await explicit owner instruction to begin T-004 implementation. First perform a read-only audit of authoritative bee-count availability and current gate behavior; stop before game-code changes if no authoritative bee-count provider exists. Implement only on a feature branch and use guarded PR workflow.",
+  "next_action": "Implement T-004 on agent/T-004-upper-mountain-fields-implementation: populate 12 remaining regular overworld fields plus Ant Field using shared flower system, add field prop exclusions/biomes as needed, enforce all seven gate thresholds from save.hive.bees.length, then test, scan and verify desktop/mobile.",
   "not_started_tasks": [
     "T-004",
     "T-005",
@@ -44,9 +44,9 @@
   ],
   "owner_authorized_tasks": [
     "T-003",
-    "T-004_mapping_only"
+    "T-004"
   ],
   "task_mapping_notes": {
-    "T-004": "Owner-approved mapping to original Stage 2 task 2.4; mapping authorization is not implementation authorization. See docs/T-004_STAGE_2_4_SPEC.md."
+    "T-004": "Owner-approved mapping to original Stage 2 task 2.4; implementation explicitly authorized on 2026-12-24. See docs/T-004_STAGE_2_4_SPEC.md."
   }
 }
