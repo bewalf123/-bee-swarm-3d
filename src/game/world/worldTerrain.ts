@@ -101,11 +101,17 @@ export type FieldTheme =
 
 export interface OverworldFieldPlotDef {
   id: string;
+  referenceId: string;
   name: string;
   zone: string;
   requiredBees: number;
   fieldCategory: 'regular' | 'challenge';
+  /** Detection trigger (`FlowerZone`) collider shape: always 'rect' for Stump Field (decoupled from oval flowers). */
   shape: 'rect' | 'circle';
+  /** Visual/spawn tile mask shape (decouples Stump Field's 563-flower oval from its rectangular FlowerZone). */
+  flowerMaskShape?: 'rect' | 'oval';
+  flowerMaskRadiusX?: number;
+  flowerMaskRadiusZ?: number;
   minX: number;
   maxX: number;
   minZ: number;
@@ -114,6 +120,9 @@ export interface OverworldFieldPlotDef {
   elevation: number;
   accentColor: number;
   theme: FieldTheme;
+  nectar: 'Comforting' | 'Motivating' | 'Satisfying' | 'Refreshing' | 'Invigorating' | null;
+  coordinateStatus: 'measured' | 'estimated';
+  confidenceLevel: 'high' | 'medium' | 'low';
 }
 
 export interface StarterFieldPlotDef {
@@ -426,8 +435,8 @@ export const WORLD_TIERS: readonly MountainTierDef[] = [
     requiredBees: 15,
     minX: -308.0,
     maxX: -260.0,
-    minZ: -178.0,
-    maxZ: -148.0,
+    minZ: -166.0,
+    maxZ: -140.0,
     elevation: refLandmarkElev('robo_bear_shop', 24.0),
     cliffColor: 0x7b838e,
     grassColor: 0x9ba3ad,
@@ -1143,12 +1152,12 @@ export const WORLD_RAMPS: readonly WorldRampDef[] = [
     id: 'ramp_coconut_to_spirit',
     axis: 'x',
     centerX: -215.0,
-    centerZ: 174.0,
+    centerZ: 176.0,
     width: 12.0,
     startX: -208.0,
     endX: -222.0,
-    startZ: 168.0,
-    endZ: 180.0,
+    startZ: 170.0,
+    endZ: 182.0,
     startY: 68.0,
     endY: 76.0,
     deckColor: 0xe3dfd3,
@@ -1188,289 +1197,108 @@ export const WORLD_RAMPS: readonly WorldRampDef[] = [
   },
 ] as const;
 
+const ZONE_DISPLAY_NAME_BY_REF_ID: Readonly<Record<string, string>> = {
+  starter_zone: 'Starter Zone',
+  '5_bee_zone': '5-Bee Zone',
+  '10_bee_zone': '10-Bee Zone',
+  '15_bee_zone': '15-Bee Zone',
+  '20_bee_zone': '20-Bee Zone',
+  '25_bee_zone': '25-Bee Zone',
+  '30_bee_zone': '30-Bee Zone',
+  '35_bee_zone': '35-Bee Zone',
+};
+
+function buildOverworldFieldFromReference(spec: {
+  id: FieldTheme;
+  referenceId: string;
+  accentColor: number;
+  fallbackStuds?: { w: number; d: number };
+  flowerMaskShape?: 'rect' | 'oval';
+  flowerMaskRadiusX?: number;
+  flowerMaskRadiusZ?: number;
+}): OverworldFieldPlotDef {
+  const ref = getFieldReference(spec.referenceId);
+  if (!ref || !ref.coordinates_threejs || ref.elevation_threejs === null) {
+    throw new Error(`Missing canonical overworld field reference '${spec.referenceId}'.`);
+  }
+  const dims = ref.dimensions_studs ?? spec.fallbackStuds;
+  if (!dims) {
+    throw new Error(`Missing stud dimensions for field reference '${spec.referenceId}'.`);
+  }
+  const cx = ref.coordinates_threejs.x;
+  const cz = ref.coordinates_threejs.z;
+  const halfW = dims.w * 0.5;
+  const halfD = dims.d * 0.5;
+  const isOvalMask = spec.flowerMaskShape === 'oval';
+
+  return {
+    id: spec.id,
+    referenceId: ref.id,
+    name: ref.name,
+    zone: ZONE_DISPLAY_NAME_BY_REF_ID[ref.zone] ?? ref.zone,
+    requiredBees: ref.required_bees,
+    fieldCategory: ref.category === 'challenge_field' ? 'challenge' : 'regular',
+    // Stump Field uses a rectangular FlowerZone trigger collider decoupled from its 563-flower oval mask
+    shape: 'rect',
+    flowerMaskShape: isOvalMask ? 'oval' : 'rect',
+    ...(isOvalMask
+      ? {
+          flowerMaskRadiusX: spec.flowerMaskRadiusX ?? halfW,
+          flowerMaskRadiusZ: spec.flowerMaskRadiusZ ?? halfD,
+        }
+      : {}),
+    minX: cx - halfW,
+    maxX: cx + halfW,
+    minZ: cz - halfD,
+    maxZ: cz + halfD,
+    elevation: ref.elevation_threejs,
+    accentColor: spec.accentColor,
+    theme: spec.id,
+    nectar: ref.nectar,
+    coordinateStatus: ref.coordinate_status === 'measured' ? 'measured' : 'estimated',
+    confidenceLevel: ref.confidence_level,
+  };
+}
+
 /**
- * All 17 regular open-world fields + 1 enclosed Ant Challenge Field (18 overworld beds).
- * Dimensions and coordinates calibrated directly to docs/MAP_REFERENCE_DATABASE.md.
+ * All 17 regular open-world fields + 1 enclosed Ant Challenge Field (18 overworld beds),
+ * bound directly to `WORLD_REFERENCE` (`src/data/bss_world_reference.json`) at 1:1 Roblox studs
+ * (`4.0 × 4.0` studs per flower tile).
  */
 export const ALL_OVERWORLD_FIELDS: readonly OverworldFieldPlotDef[] = [
   // Starter Zone (5 regular fields)
-  {
-    id: 'dandelion',
-    name: 'Dandelion Field',
-    zone: 'Starter Zone',
-    requiredBees: 0,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -1.0,
-    maxX: 23.2,
-    minZ: -16.8,
-    maxZ: -4.8,
-    elevation: 0,
-    accentColor: 0xffffff,
-    theme: 'dandelion',
-  },
-  {
-    id: 'sunflower',
-    name: 'Sunflower Field',
-    zone: 'Starter Zone',
-    requiredBees: 0,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -26.2,
-    maxX: -12.8,
-    minZ: -29.4,
-    maxZ: -7.2,
-    elevation: 0,
-    accentColor: 0xfacc15,
-    theme: 'sunflower',
-  },
-  {
-    id: 'mushroom',
-    name: 'Mushroom Field',
-    zone: 'Starter Zone',
-    requiredBees: 0,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -10.2,
-    maxX: 11.4,
-    minZ: -37.2,
-    maxZ: -21.6,
-    elevation: 0,
-    accentColor: 0xe53935,
-    theme: 'mushroom',
-  },
-  {
-    id: 'blue_flower',
-    name: 'Blue Flower Field',
-    zone: 'Starter Zone',
-    requiredBees: 0,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: 26.6,
-    maxX: 55.4,
-    minZ: -37.8,
-    maxZ: -26.4,
-    elevation: 0,
-    accentColor: 0x2979ff,
-    theme: 'blue_flower',
-  },
-  {
-    id: 'clover',
-    name: 'Clover Field',
-    zone: 'Clover Terrace',
-    requiredBees: 0,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: 33.6,
-    maxX: 51.2,
-    minZ: -25.6,
-    maxZ: -6.6,
-    elevation: 3.5,
-    accentColor: 0x4ade80,
-    theme: 'clover',
-  },
+  buildOverworldFieldFromReference({ id: 'dandelion', referenceId: 'dandelion_field', accentColor: 0xffffff }),
+  buildOverworldFieldFromReference({ id: 'sunflower', referenceId: 'sunflower_field', accentColor: 0xfacc15 }),
+  buildOverworldFieldFromReference({ id: 'mushroom', referenceId: 'mushroom_field', accentColor: 0xe53935 }),
+  buildOverworldFieldFromReference({ id: 'blue_flower', referenceId: 'blue_flower_field', accentColor: 0x2979ff }),
+  buildOverworldFieldFromReference({ id: 'clover', referenceId: 'clover_field', accentColor: 0x4ade80 }),
   // 5-Bee Zone (3 regular fields)
-  {
-    id: 'spider',
-    name: 'Spider Field',
-    zone: '5-Bee Zone',
-    requiredBees: 5,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -1.0,
-    maxX: 17.8,
-    minZ: -58.4,
-    maxZ: -41.2,
-    elevation: 4.5,
-    accentColor: 0xf8fafc,
-    theme: 'spider',
-  },
-  {
-    id: 'strawberry',
-    name: 'Strawberry Field',
-    zone: '5-Bee Zone',
-    requiredBees: 5,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -19.6,
-    maxX: -6.6,
-    minZ: -58.4,
-    maxZ: -41.2,
-    elevation: 4.5,
-    accentColor: 0xef4444,
-    theme: 'strawberry',
-  },
-  {
-    id: 'bamboo',
-    name: 'Bamboo Field',
-    zone: '5-Bee Zone',
-    requiredBees: 5,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: 25.0,
-    maxX: 51.2,
-    minZ: -59.0,
-    maxZ: -46.8,
-    elevation: 4.5,
-    accentColor: 0x3b82f6,
-    theme: 'bamboo',
-  },
-  // 10-Bee Zone (2 regular fields, including circular Stump Field)
-  {
-    id: 'pineapple',
-    name: 'Pineapple Patch',
-    zone: '10-Bee Zone',
-    requiredBees: 10,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: 52.6,
-    maxX: 69.6,
-    minZ: -90.8,
-    maxZ: -75.2,
-    elevation: 9.5,
-    accentColor: 0xfde047,
-    theme: 'pineapple',
-  },
-  {
+  buildOverworldFieldFromReference({ id: 'spider', referenceId: 'spider_field', accentColor: 0xf8fafc }),
+  buildOverworldFieldFromReference({ id: 'strawberry', referenceId: 'strawberry_field', accentColor: 0xef4444 }),
+  buildOverworldFieldFromReference({ id: 'bamboo', referenceId: 'bamboo_field', accentColor: 0x3b82f6 }),
+  // 10-Bee Zone (2 regular fields; Stump decouples 563-flower oval mask from 108x108 rectangular FlowerZone)
+  buildOverworldFieldFromReference({ id: 'pineapple', referenceId: 'pineapple_patch', accentColor: 0xfde047 }),
+  buildOverworldFieldFromReference({
     id: 'stump',
-    name: 'Stump Field',
-    zone: '10-Bee Zone',
-    requiredBees: 10,
-    fieldCategory: 'regular',
-    shape: 'circle',
-    minX: 77.2,
-    maxX: 95.2,
-    minZ: -86.8,
-    maxZ: -68.8,
-    radius: 9.0,
-    elevation: 9.5,
+    referenceId: 'stump_field',
     accentColor: 0x38bdf8,
-    theme: 'stump',
-  },
-  // 15-Bee Zone (4 regular fields)
-  {
-    id: 'cactus',
-    name: 'Cactus Field',
-    zone: '15-Bee Zone',
-    requiredBees: 15,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -26.8,
-    maxX: -4.6,
-    minZ: -71.6,
-    maxZ: -60.2,
-    elevation: 9.5,
-    accentColor: 0x86efac,
-    theme: 'cactus',
-  },
-  {
-    id: 'pumpkin',
-    name: 'Pumpkin Patch',
-    zone: '15-Bee Zone',
-    requiredBees: 15,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -26.8,
-    maxX: -4.6,
-    minZ: -85.2,
-    maxZ: -73.8,
-    elevation: 9.5,
-    accentColor: 0xf97316,
-    theme: 'pumpkin',
-  },
-  {
-    id: 'pine_tree',
-    name: 'Pine Tree Forest',
-    zone: '15-Bee Zone',
-    requiredBees: 15,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -47.0,
-    maxX: -31.4,
-    minZ: -90.6,
-    maxZ: -69.8,
-    elevation: 9.5,
-    accentColor: 0x2563eb,
-    theme: 'pine_tree',
-  },
-  {
-    id: 'rose',
-    name: 'Rose Field',
-    zone: '15-Bee Zone',
-    requiredBees: 15,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -49.0,
-    maxX: -28.4,
-    minZ: -33.0,
-    maxZ: -19.6,
-    elevation: 9.5,
-    accentColor: 0xdc2626,
-    theme: 'rose',
-  },
-  // 25-Bee Zone (1 regular field)
-  {
-    id: 'mountain_top',
-    name: 'Mountain Top Field',
-    zone: 'Mountain Top',
-    requiredBees: 25,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: 20.8,
-    maxX: 36.8,
-    minZ: -85.8,
-    maxZ: -66.8,
-    elevation: 18.5,
-    accentColor: 0xef4444,
-    theme: 'mountain_top',
-  },
-  // 35-Bee Zone (2 regular fields)
-  {
-    id: 'coconut',
-    name: 'Coconut Field',
-    zone: '35-Bee Zone',
-    requiredBees: 35,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -37.2,
-    maxX: -17.0,
-    minZ: 23.4,
-    maxZ: 37.4,
-    elevation: 2.0,
-    accentColor: 0xf8fafc,
-    theme: 'coconut',
-  },
-  {
-    id: 'pepper',
-    name: 'Pepper Patch',
-    zone: '35-Bee Zone',
-    requiredBees: 35,
-    fieldCategory: 'regular',
-    shape: 'rect',
-    minX: -72.8,
-    maxX: -58.6,
-    minZ: 32.2,
-    maxZ: 50.4,
-    elevation: 6.0,
-    accentColor: 0xdc2626,
-    theme: 'pepper',
-  },
-  // 20-Bee Enclosed Challenge Field (1 enclosed field)
-  {
-    id: 'ant',
-    name: 'Ant Field',
-    zone: '20-Bee Zone',
-    requiredBees: 20,
-    fieldCategory: 'challenge',
-    shape: 'rect',
-    minX: 20.2,
-    maxX: 43.6,
-    minZ: 46.2,
-    maxZ: 67.2,
-    elevation: 1.0,
-    accentColor: 0x84cc16,
-    theme: 'ant',
-  },
+    fallbackStuds: { w: 108, d: 108 },
+    flowerMaskShape: 'oval',
+    flowerMaskRadiusX: 56.0,
+    flowerMaskRadiusZ: 51.75,
+  }),
+  // 15-Bee Zone (4 regular fields; Rose on lower +16 shelf, Cactus/Pumpkin/Pine on upper +64 shelf)
+  buildOverworldFieldFromReference({ id: 'cactus', referenceId: 'cactus_field', accentColor: 0x86efac }),
+  buildOverworldFieldFromReference({ id: 'pumpkin', referenceId: 'pumpkin_patch', accentColor: 0xf97316 }),
+  buildOverworldFieldFromReference({ id: 'pine_tree', referenceId: 'pine_tree_forest', accentColor: 0x2563eb }),
+  buildOverworldFieldFromReference({ id: 'rose', referenceId: 'rose_field', accentColor: 0xdc2626 }),
+  // 25-Bee Zone (1 regular field, East-offset summit at X=+174, Z=-513, Y=+172)
+  buildOverworldFieldFromReference({ id: 'mountain_top', referenceId: 'mountain_top_field', accentColor: 0xef4444 }),
+  // 35-Bee Zone (2 regular fields, South/Southwest behind Hive Row)
+  buildOverworldFieldFromReference({ id: 'coconut', referenceId: 'coconut_field', accentColor: 0xf8fafc }),
+  buildOverworldFieldFromReference({ id: 'pepper', referenceId: 'pepper_patch', accentColor: 0xdc2626 }),
+  // 20-Bee Enclosed Challenge Field (East +X right of Noob Shop)
+  buildOverworldFieldFromReference({ id: 'ant', referenceId: 'ant_field', accentColor: 0x84cc16 }),
 ] as const;
 
 /**
@@ -2353,6 +2181,31 @@ export function isInsideFieldPlot(
     return dx * dx + dz * dz <= r * r;
   }
   return x >= plot.minX && x <= plot.maxX && z >= plot.minZ && z <= plot.maxZ;
+}
+
+/**
+ * Decoupled visual/spawn flower mask query: for rectangular fields this matches
+ * `isInsideFieldPlot`; for Stump Field it evaluates the 563-flower oval mask strictly
+ * inside the rectangular `FlowerZone` detection box.
+ */
+export function isInsideFlowerSpawnMask(
+  plot: OverworldFieldPlotDef,
+  x: number,
+  z: number,
+): boolean {
+  if (!isInsideFieldPlot(plot, x, z)) {
+    return false;
+  }
+  if (plot.flowerMaskShape === 'oval') {
+    const cx = (plot.minX + plot.maxX) * 0.5;
+    const cz = (plot.minZ + plot.maxZ) * 0.5;
+    const rx = plot.flowerMaskRadiusX ?? (plot.maxX - plot.minX) * 0.5;
+    const rz = plot.flowerMaskRadiusZ ?? (plot.maxZ - plot.minZ) * 0.5;
+    const nx = (x - cx) / rx;
+    const nz = (z - cz) / rz;
+    return nx * nx + nz * nz <= 1.0 + 1e-6;
+  }
+  return true;
 }
 
 export function getZoneNameAt(x: number, z: number, currentY?: number): string {

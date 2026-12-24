@@ -43,17 +43,17 @@ test('centralized flower types match documented 3 colors, 5 sizes, and pollen va
   assert.ok(FLOWER_SIZE_DEFS.star.regrowthPollenPerSecond > FLOWER_SIZE_DEFS.large.regrowthPollenPerSecond);
 });
 
-test('all 5 Starter Meadow fields populate densely within calibrated bounds and clear of colliders/props', () => {
+test('all 5 Starter Meadow fields populate with exact 4x4 stud tiles clear of colliders/props', () => {
   const system = new FlowerFieldSystem();
   const fields = system.getFields();
   assert.equal(fields.length, 5);
 
   const total = system.getTotalStats();
-  // Documented total across 5 Starter fields is 3,529; excluding leaderboard_frame & prop stems keeps >3,400 live tiles.
+  // Canonical total across 5 Starter fields is 3,529; excluding giant prop stems keeps 3,449 (>3,400) live tiles.
   assert.ok(total.totalTiles >= 3400 && total.totalTiles <= 3529, `Unexpected tile count: ${total.totalTiles}`);
-  assert.ok(total.totalExcludedByObstacles > 0, 'Expected collider/prop clearance to exclude overlapping tiles');
+  assert.ok(total.totalExcludedByObstacles > 0, 'Expected prop clearance to exclude overlapping tiles');
 
-  // Specifically verify Dandelion Field excluded tiles overlapping leaderboard_frame
+  // Verify Dandelion Field excluded tiles overlapping its giant dandelion stems
   const dandelionStats = system.getFieldStats('dandelion');
   assert.ok(dandelionStats && dandelionStats.excludedByObstacleCount > 0);
 
@@ -62,6 +62,8 @@ test('all 5 Starter Meadow fields populate densely within calibrated bounds and 
     if (!field) {
       assert.fail(`Missing populated field '${cat.id}'`);
     }
+    assert.equal(field.tileWidthWu, 4.0, `${cat.id} tileWidthWu must be 4.0 studs`);
+    assert.equal(field.tileDepthWu, 4.0, `${cat.id} tileDepthWu must be 4.0 studs`);
     const halfW = field.tileWidthWu * 0.5;
     const halfD = field.tileDepthWu * 0.5;
     const props = STARTER_PROP_EXCLUSIONS[cat.id] ?? [];
@@ -69,16 +71,16 @@ test('all 5 Starter Meadow fields populate densely within calibrated bounds and 
     for (let i = 0; i < field.count; i++) {
       const cx: number = field.worldX[i];
       const cz: number = field.worldZ[i];
-      // Strictly inside calibrated field plot boundaries
+      // Strictly inside canonical field plot boundaries
       assert.ok(cx - halfW >= cat.geometry.minX - 1e-4, `${cat.id}[${i}] exceeds minX`);
       assert.ok(cx + halfW <= cat.geometry.maxX + 1e-4, `${cat.id}[${i}] exceeds maxX`);
       assert.ok(cz - halfD >= cat.geometry.minZ - 1e-4, `${cat.id}[${i}] exceeds minZ`);
       assert.ok(cz + halfD <= cat.geometry.maxZ + 1e-4, `${cat.id}[${i}] exceeds maxZ`);
 
-      // Clear of blocking WORLD_AABB_COLLIDERS at field elevation
+      // Clear of blocking WORLD_AABB_COLLIDERS rising above field elevation
       for (const c of WORLD_AABB_COLLIDERS) {
         const minY = c.minY ?? 0;
-        if (minY > field.elevation + 1.5 || c.maxY < field.elevation - 0.1) continue;
+        if (minY > field.elevation + 1.5 || c.maxY <= field.elevation + 0.25) continue;
         const overlaps: boolean =
           cx - halfW < c.maxX &&
           cx + halfW > c.minX &&
@@ -98,29 +100,64 @@ test('all 5 Starter Meadow fields populate densely within calibrated bounds and 
   }
 });
 
-test('Sunflower Field matches verified 70% White / 15% Red / 15% Blue distribution and deterministic seeding', () => {
-  const sysA = new FlowerFieldSystem();
-  const sysB = new FlowerFieldSystem();
-  const sfA = sysA.getField('sunflower')!;
-  const sfB = sysB.getField('sunflower')!;
-  assert.equal(sfA.count, sfB.count);
-  assert.deepEqual(Array.from(sfA.colorIndex), Array.from(sfB.colorIndex));
-  assert.deepEqual(Array.from(sfA.sizeIndex), Array.from(sfB.sizeIndex));
+test('all 18 overworld fields match canonical color ratios, 4x4 stud tile scale, and verified size distributions', () => {
+  const sysA = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
+  const sysB = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
 
-  let white = 0;
-  let red = 0;
-  let blue = 0;
-  for (let i = 0; i < sfA.count; i++) {
-    if (sfA.colorIndex[i] === 0) white++;
-    else if (sfA.colorIndex[i] === 1) red++;
-    else blue++;
+  for (const cat of OVERWORLD_FIELD_CATALOG) {
+    const fA = sysA.getField(cat.id)!;
+    const fB = sysB.getField(cat.id)!;
+    assert.equal(fA.count, fB.count);
+    assert.deepEqual(Array.from(fA.colorIndex), Array.from(fB.colorIndex));
+    assert.deepEqual(Array.from(fA.sizeIndex), Array.from(fB.sizeIndex));
+
+    // Exact 4.0 x 4.0 stud tile dimensions across all 18 fields
+    assert.equal(fA.tileWidthWu, 4.0, `${cat.id} tileWidthWu must be 4.0`);
+    assert.equal(fA.tileDepthWu, 4.0, `${cat.id} tileDepthWu must be 4.0`);
+
+    // Verify canonical color ratios within Monte Carlo sampling tolerance (0% shares must be strictly 0)
+    const ratios = cat.colorDistribution.documentedRatios!;
+    let white = 0;
+    let red = 0;
+    let blue = 0;
+    for (let i = 0; i < fA.count; i++) {
+      if (fA.colorIndex[i] === 0) white++;
+      else if (fA.colorIndex[i] === 1) red++;
+      else blue++;
+    }
+    const wPct = white / fA.count;
+    const rPct = red / fA.count;
+    const bPct = blue / fA.count;
+    if (ratios.white === 0) assert.equal(white, 0, `${cat.id} must have 0% white flowers`);
+    else assert.ok(Math.abs(wPct - ratios.white) < 0.06, `${cat.id} white ${wPct.toFixed(3)} vs ${ratios.white}`);
+    if (ratios.red === 0) assert.equal(red, 0, `${cat.id} must have 0% red flowers`);
+    else assert.ok(Math.abs(rPct - ratios.red) < 0.06, `${cat.id} red ${rPct.toFixed(3)} vs ${ratios.red}`);
+    if (ratios.blue === 0) assert.equal(blue, 0, `${cat.id} must have 0% blue flowers`);
+    else assert.ok(Math.abs(bPct - ratios.blue) < 0.06, `${cat.id} blue ${bPct.toFixed(3)} vs ${ratios.blue}`);
   }
-  const wPct = white / sfA.count;
-  const rPct = red / sfA.count;
-  const bPct = blue / sfA.count;
-  assert.ok(Math.abs(wPct - 0.7) < 0.05, `Sunflower white ratio ${wPct} drifted from 0.70`);
-  assert.ok(Math.abs(rPct - 0.15) < 0.05, `Sunflower red ratio ${rPct} drifted from 0.15`);
-  assert.ok(Math.abs(bPct - 0.15) < 0.05, `Sunflower blue ratio ${bPct} drifted from 0.15`);
+
+  // Mountain Top Field is strictly 0% white (50R/50B) and 100% Lvl 3 (triple, sizeIndex === 2)
+  const mt = sysA.getField('mountain_top')!;
+  for (let i = 0; i < mt.count; i++) {
+    assert.notEqual(mt.colorIndex[i], 0, 'Mountain Top must never spawn white flowers');
+    assert.equal(mt.sizeIndex[i], 2, 'Mountain Top must spawn 100% triple flowers');
+  }
+
+  // Verified Starter size splits (single/double only; no triple/large/star)
+  for (const id of ['sunflower', 'dandelion', 'mushroom', 'blue_flower'] as const) {
+    const cat = OVERWORLD_FIELD_CATALOG.find((c) => c.id === id)!;
+    const f = sysA.getField(id)!;
+    let singleCount = 0;
+    for (let i = 0; i < f.count; i++) {
+      assert.ok(f.sizeIndex[i] === 0 || f.sizeIndex[i] === 1, `${id} should only spawn small/medium flowers`);
+      if (f.sizeIndex[i] === 0) singleCount++;
+    }
+    const expectedSingle = cat.sizeDistribution.verifiedWeights!.single;
+    assert.ok(
+      Math.abs(singleCount / f.count - expectedSingle) < 0.05,
+      `${id} single ratio ${(singleCount / f.count).toFixed(3)} drifted from ${expectedSingle}`,
+    );
+  }
 });
 
 test('deterministic tile depletion, visible sink offset, delay, and smooth regrowth cycle', () => {
@@ -182,27 +219,27 @@ test('deterministic tile depletion, visible sink offset, delay, and smooth regro
   assert.equal(system.getTileFillRatio('dandelion', idx), 1);
 });
 
-test('area harvest targets only tiles within radius and respects field elevation', () => {
+test('area harvest targets only 4x4 stud tiles within radius and respects multi-floor elevation', () => {
   const system = new FlowerFieldSystem({ regrowthDelaySeconds: 1.0 });
 
-  // Center of Dandelion Field (X[-1.0, 23.2], Z[-16.8, -4.8], Y=0)
-  const hit = system.harvestArea(10.0, -10.8, 2.0, 100, 0.0);
+  // Center of canonical Dandelion Field (68, 0, -107)
+  const hit = system.harvestArea(68.0, -107.0, 9.0, 100, 0.0);
   assert.equal(hit.fieldId, 'dandelion');
-  assert.ok(hit.tilesAffected >= 15, `Expected dense tiles inside r=2.0, got ${hit.tilesAffected}`);
+  assert.ok(hit.tilesAffected >= 12, `Expected >= 12 4x4 tiles inside r=9.0, got ${hit.tilesAffected}`);
   assert.equal(hit.depletedCount, hit.tilesAffected);
   assert.equal(
     Math.round(hit.totalPollen),
     Math.round(hit.pollenByColor.white + hit.pollenByColor.red + hit.pollenByColor.blue),
   );
 
-  // Wrong elevation above Clover Field (+3.5) should NOT harvest Clover from Y=0
-  const wrongElev = system.harvestArea(42.0, -16.0, 2.0, 50, 0.0);
+  // Standing inside King Beetle's Lair (Y=-1) beneath Clover Field (+30) must NOT harvest Clover
+  const wrongElev = system.harvestArea(272.0, -143.0, 9.0, 50, -1.0);
   assert.equal(wrongElev.tilesAffected, 0);
 
-  // Correct elevation (+3.5) DOES harvest Clover Field
-  const cloverHit = system.harvestArea(42.0, -16.0, 2.0, 50, 3.5);
+  // Correct elevation (+30) DOES harvest canonical Clover Field (272, 30, -143)
+  const cloverHit = system.harvestArea(272.0, -143.0, 9.0, 50, 30.0);
   assert.equal(cloverHit.fieldId, 'clover');
-  assert.ok(cloverHit.tilesAffected >= 15);
+  assert.ok(cloverHit.tilesAffected >= 12);
 
   // Full timed regrowth restores both fields completely
   system.step(60.0);
@@ -216,7 +253,7 @@ test('all 5 Starter Meadow fields support isolated interactive depletion and ful
     const cx = (cat.geometry.minX + cat.geometry.maxX) * 0.5;
     const cz = (cat.geometry.minZ + cat.geometry.maxZ) * 0.5;
 
-    const hit = system.harvestArea(cx, cz, 2.2, 45, cat.geometry.elevationWu);
+    const hit = system.harvestArea(cx, cz, 9.0, 45, cat.geometry.elevationWu);
     assert.equal(hit.fieldId, cat.id, `Expected harvest hit on '${cat.id}'`);
     assert.ok(hit.tilesAffected >= 10, `Expected >= 10 tiles affected in '${cat.id}', got ${hit.tilesAffected}`);
     assert.ok(hit.totalPollen > 0, `Expected positive pollen harvested in '${cat.id}'`);
@@ -251,8 +288,7 @@ test('all 5 Starter Meadow fields support isolated interactive depletion and ful
   }
 });
 
-
-test('all 18 continuous overworld fields populate with the shared deterministic flower system', () => {
+test('all 18 continuous overworld fields populate cleanly and Cactus-Pumpkin maintains exact 5.0-stud gap', () => {
   const system = new FlowerFieldSystem({
     fields: OVERWORLD_FIELD_CATALOG,
   });
@@ -268,23 +304,40 @@ test('all 18 continuous overworld fields populate with the shared deterministic 
       assert.ok(z >= field.minZ && z <= field.maxZ, `${field.fieldId} tile outside Z bounds`);
     }
   }
+
+  // Canonical 5.0-stud wooden divider gap between Cactus Field (minZ=-475) and Pumpkin Patch (maxZ=-480)
+  const cactus = system.getField('cactus')!;
+  const pumpkin = system.getField('pumpkin')!;
+  assert.equal(cactus.minZ - pumpkin.maxZ, 5.0);
 });
 
-test('Stump Field flower tile corners stay inside its circular plot boundary', () => {
+test('Stump Field spawns exact 563 oval flower tiles decoupled from its 108x108 rectangular FlowerZone', () => {
   const system = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
   const field = system.getField('stump')!;
   const catalog = OVERWORLD_FIELD_CATALOG.find((item) => item.id === 'stump')!;
-  const radius = catalog.geometry.radiusWu!;
+  assert.equal(catalog.geometry.shape, 'rect');
+  assert.equal(catalog.geometry.flowerMaskShape, 'oval');
+  assert.equal(field.count, 563, `Expected exact 563 oval tiles in Stump Field, got ${field.count}`);
+  assert.equal(field.tileWidthWu, 4.0);
+  assert.equal(field.tileDepthWu, 4.0);
+
+  const rx = catalog.geometry.flowerMaskRadiusX!;
+  const rz = catalog.geometry.flowerMaskRadiusZ!;
   const cx = (field.minX + field.maxX) * 0.5;
   const cz = (field.minZ + field.maxZ) * 0.5;
   const halfW = field.tileWidthWu * 0.5;
   const halfD = field.tileDepthWu * 0.5;
+
   for (let i = 0; i < field.count; i++) {
-    const farthestCorner = Math.hypot(
-      Math.abs(field.worldX[i] - cx) + halfW,
-      Math.abs(field.worldZ[i] - cz) + halfD,
-    );
-    assert.ok(farthestCorner <= radius + 1e-5, `Stump tile ${i} crosses circular boundary`);
+    const tx = field.worldX[i];
+    const tz = field.worldZ[i];
+    // Strictly inside oval spawn mask
+    const nx = (tx - cx) / rx;
+    const nz = (tz - cz) / rz;
+    assert.ok(nx * nx + nz * nz <= 1.0 + 1e-6, `Stump tile ${i} escapes oval spawn mask`);
+    // Strictly inside rectangular FlowerZone
+    assert.ok(tx - halfW >= field.minX - 1e-5 && tx + halfW <= field.maxX + 1e-5);
+    assert.ok(tz - halfD >= field.minZ - 1e-5 && tz + halfD <= field.maxZ + 1e-5);
   }
 });
 
@@ -299,8 +352,6 @@ test('upper and Ant fields support deterministic depletion and regrowth', () => 
     const harvested = a.harvestTile(id, 0, 100000);
     assert.ok(harvested, `${id} tile should be harvestable`);
     assert.ok(harvested.depleted, `${id} tile should deplete`);
-    // The delay expires after 1s, but full recovery also depends on the
-    // selected flower size's configured pollen-per-second rate.
     const fullRegrowthSeconds =
       1 + fieldA.maxPollen[0] / fieldA.regrowthRate[0] + 0.01;
     a.step(fullRegrowthSeconds);

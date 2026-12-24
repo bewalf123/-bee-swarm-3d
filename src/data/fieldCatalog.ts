@@ -1,17 +1,16 @@
 /**
- * Reconciled 23-Field Catalog & 7 Progression Gate Metadata Registry (Stage 2 — Task 2.1).
+ * Reconciled 23-Field Catalog & 7 Progression Gate Metadata Registry (Stage 3).
  *
- * Single source of spatial truth:
- * - Overworld field bounds & elevations are sourced directly from `ALL_OVERWORLD_FIELDS`
- *   in `src/game/world/worldTerrain.ts` (never duplicated).
- * - Progression gate landmark anchors are sourced directly from `INTERACTIVE_LANDMARKS`
+ * Single source of spatial & mechanical truth:
+ * - All 23 fields (17 regular + 1 Ant + 1 Hub + 4 Retro Brick = 13,735 flowers) bind directly
+ *   to `WORLD_REFERENCE` (`src/data/bss_world_reference.json`) and `ALL_OVERWORLD_FIELDS`
  *   in `src/game/world/worldTerrain.ts`.
- * - Reference metadata, classifications, flower grid dimensions, and known source
- *   conflicts/uncertainties are cited against `docs/MAP_REFERENCE_DATABASE.md`,
- *   `docs/GAME_MECHANICS_DATABASE.md`, and `docs/VISUAL_REFERENCE_MANIFEST.md`.
- *
- * Policy: Never invent coordinates, requirements, or unverified distributions.
- * Missing or conflicting reference details are explicitly flagged as unverified.
+ * - Exact canonical `4.0 × 4.0` stud tile dimensions, `flower_colors_pct`, `nectar` assignments,
+ *   and verified `flower_sizes_pct` (Sunflower, Dandelion, Mushroom, Blue Flower, Mountain Top).
+ * - Fields with `flower_sizes_pct === null` in the JSON carry `sizesVerified: false` alongside
+ *   an explicit tunable default weight vector rather than claiming verification.
+ * - Stump Field decouples its 563-flower oval spawn mask from its rectangular `FlowerZone`
+ *   trigger while preserving `cols: null, rows: null` and `referenceConfidence: 'low'`.
  */
 
 import {
@@ -22,6 +21,17 @@ import {
   type OverworldFieldPlotDef,
   type PortalInstancedFieldDef,
 } from '../game/world/worldTerrain';
+import {
+  CANONICAL_FLOWER_TILE_SIZE_STUDS,
+  getFieldReference,
+  type ConfidenceLevel,
+  type NectarType,
+  type WorldFieldReference,
+} from './worldReferenceLoader';
+import {
+  TUNABLE_DEFAULT_SIZE_WEIGHTS_BY_TIER,
+  type FlowerSizeWeights,
+} from './flowerTypes';
 
 export type FieldCatalogCategory = 'regular' | 'ant' | 'hub' | 'retro_brick';
 export type FieldPlacementKind = 'overworld' | 'instanced_portal';
@@ -44,22 +54,28 @@ export interface FlowerGridMetadata {
   readonly cols: number | null;
   readonly rows: number | null;
   readonly totalFlowers: number | null;
-  readonly shape: 'rect' | 'circle' | 'unknown';
+  readonly tileSizeStuds: number;
+  readonly shape: 'rect' | 'oval' | 'circle' | 'unknown';
   readonly verified: boolean;
   readonly conflictNote?: string;
 }
 
 export interface FieldColorDistributionMetadata {
   readonly primaryColor: PrimaryColorCategory;
-  /** Exact documented ratios from local reference docs, or null when unverified. */
+  /** Exact canonical ratios normalized from `bss_world_reference.json` `flower_colors_pct`. */
   readonly documentedRatios: FlowerColorRatios | null;
-  /**
-   * Visual-reference-guided fallback weights used only when rendering live fields whose
-   * exact numeric ratios are not tabulated in local reference docs. Always paired with
-   * `ratiosVerified: false`.
-   */
+  /** Visual fallback weights (null when canonical `documentedRatios` are verified). */
   readonly visualFallbackRatios: FlowerColorRatios | null;
   readonly ratiosVerified: boolean;
+  readonly note?: string;
+}
+
+export interface FieldSizeDistributionMetadata {
+  /** Exact verified flower size weights from `bss_world_reference.json`, or null when unverified. */
+  readonly verifiedWeights: FlowerSizeWeights | null;
+  /** Explicit tunable default used ONLY when `verifiedWeights` is null (`sizesVerified: false`). */
+  readonly tunableDefaultWeights: FlowerSizeWeights;
+  readonly sizesVerified: boolean;
   readonly note?: string;
 }
 
@@ -67,11 +83,17 @@ export interface FieldEvidenceMetadata {
   readonly sources: readonly string[];
   readonly referenceAssets: readonly string[];
   readonly confidence: EvidenceConfidence;
+  readonly referenceConfidence?: ConfidenceLevel;
   readonly notes?: string;
 }
 
 export interface OverworldGeometryMetadata {
+  /** Rectangular `FlowerZone` detection trigger shape (Stump Field stays 'rect'). */
   readonly shape: 'rect' | 'circle';
+  /** Visual/spawn tile mask shape (decouples Stump Field's 563-flower oval from its rect collider). */
+  readonly flowerMaskShape: 'rect' | 'oval';
+  readonly flowerMaskRadiusX: number | null;
+  readonly flowerMaskRadiusZ: number | null;
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
@@ -94,14 +116,17 @@ export interface PortalGeometryMetadata {
 
 export interface BaseFieldCatalogEntry {
   readonly id: string;
+  readonly referenceId: string;
   readonly canonicalName: string;
   readonly zone: string;
   readonly category: FieldCatalogCategory;
   readonly placement: FieldPlacementKind;
   readonly requiredBees: number;
   readonly gateId: ProgressionGateId | null;
+  readonly nectar: NectarType | null;
   readonly flowerGrid: FlowerGridMetadata;
   readonly colorDistribution: FieldColorDistributionMetadata;
+  readonly sizeDistribution: FieldSizeDistributionMetadata;
   readonly evidence: FieldEvidenceMetadata;
 }
 
@@ -196,31 +221,113 @@ function requireGateLandmark(id: ProgressionGateId) {
   return landmark;
 }
 
-function makeOverworldEntry(
+function requireCanonicalFieldRef(refId: string): WorldFieldReference {
+  const ref = getFieldReference(refId);
+  if (!ref) {
+    throw new FieldCatalogValidationError(
+      `Missing canonical field '${refId}' in WORLD_REFERENCE (bss_world_reference.json).`,
+    );
+  }
+  return ref;
+}
+
+function normalizeColorPct(ref: WorldFieldReference): FlowerColorRatios {
+  const { white, red, blue } = ref.flower_colors_pct;
+  const total = white + red + blue;
+  if (total <= 0) {
+    throw new FieldCatalogValidationError(`Field '${ref.id}' has non-positive flower_colors_pct sum.`);
+  }
+  return {
+    white: white / total,
+    red: red / total,
+    blue: blue / total,
+  };
+}
+
+function mapPrimaryColor(ref: WorldFieldReference): PrimaryColorCategory {
+  if (ref.dominant_color === 'white') return 'white';
+  if (ref.dominant_color === 'red') return 'red';
+  if (ref.dominant_color === 'blue') return 'blue';
+  if (ref.dominant_color === 'red_blue_split') return 'red_blue';
+  if (ref.dominant_color === 'mixed') return 'mixed';
+  return 'unverified';
+}
+
+function buildSizeDistribution(ref: WorldFieldReference): FieldSizeDistributionMetadata {
+  const tunableDefault =
+    TUNABLE_DEFAULT_SIZE_WEIGHTS_BY_TIER[ref.required_bees] ??
+    TUNABLE_DEFAULT_SIZE_WEIGHTS_BY_TIER[0];
+
+  if (ref.flower_sizes_pct) {
+    const sum =
+      ref.flower_sizes_pct.small +
+      ref.flower_sizes_pct.medium +
+      ref.flower_sizes_pct.triple;
+    const norm = sum > 0 ? sum : 100;
+    return {
+      verifiedWeights: {
+        single: ref.flower_sizes_pct.small / norm,
+        double: ref.flower_sizes_pct.medium / norm,
+        triple: ref.flower_sizes_pct.triple / norm,
+        large: 0,
+        star: 0,
+      },
+      tunableDefaultWeights: tunableDefault,
+      sizesVerified: true,
+      note: 'Verified flower_sizes_pct bound directly from bss_world_reference.json.',
+    };
+  }
+
+  return {
+    verifiedWeights: null,
+    tunableDefaultWeights: tunableDefault,
+    sizesVerified: false,
+    note: 'flower_sizes_pct is null in bss_world_reference.json; using explicit tunable Stage 3 tier default.',
+  };
+}
+
+function mapEvidenceConfidence(ref: WorldFieldReference): EvidenceConfidence {
+  if (ref.confidence_level === 'high') return 'verified';
+  if (ref.confidence_level === 'medium') return 'partial';
+  return 'unverified';
+}
+
+const GATE_ID_BY_BEES: Readonly<Record<number, ProgressionGateId | null>> = {
+  0: null,
+  5: 'gate_5_bee',
+  10: 'gate_10_bee',
+  15: 'gate_15_bee',
+  20: 'gate_20_bee',
+  25: 'gate_25_bee',
+  30: 'gate_30_bee',
+  35: 'gate_35_bee',
+};
+
+function makeOverworldEntryFromRef(
   terrainId: string,
-  spec: {
-    canonicalName: string;
-    category: 'regular' | 'ant';
-    gateId: ProgressionGateId | null;
-    elevationConfidence: 'verified' | 'estimated';
-    flowerGrid: FlowerGridMetadata;
-    colorDistribution: FieldColorDistributionMetadata;
-    evidence: FieldEvidenceMetadata;
-  },
+  extraNotes?: string,
 ): OverworldFieldCatalogEntry {
   const plot = requireOverworldPlot(terrainId);
+  const ref = requireCanonicalFieldRef(plot.referenceId);
+  const isOvalMask = plot.flowerMaskShape === 'oval';
+
   return {
     id: plot.id,
-    canonicalName: spec.canonicalName,
+    referenceId: ref.id,
+    canonicalName: ref.name,
     zone: plot.zone,
-    category: spec.category,
+    category: plot.fieldCategory === 'challenge' ? 'ant' : 'regular',
     placement: 'overworld',
-    requiredBees: plot.requiredBees,
-    gateId: spec.gateId,
+    requiredBees: ref.required_bees,
+    gateId: GATE_ID_BY_BEES[ref.required_bees] ?? null,
+    nectar: ref.nectar,
     theme: plot.theme,
     accentColor: plot.accentColor,
     geometry: {
       shape: plot.shape,
+      flowerMaskShape: isOvalMask ? 'oval' : 'rect',
+      flowerMaskRadiusX: plot.flowerMaskRadiusX ?? null,
+      flowerMaskRadiusZ: plot.flowerMaskRadiusZ ?? null,
       minX: plot.minX,
       maxX: plot.maxX,
       minZ: plot.minZ,
@@ -229,37 +336,60 @@ function makeOverworldEntry(
       depthWu: Number((plot.maxZ - plot.minZ).toFixed(4)),
       radiusWu: plot.shape === 'circle' ? (plot.radius ?? null) : null,
       elevationWu: plot.elevation,
-      elevationConfidence: spec.elevationConfidence,
+      elevationConfidence: ref.coordinate_status === 'measured' ? 'verified' : 'estimated',
     },
     portal: null,
-    flowerGrid: spec.flowerGrid,
-    colorDistribution: spec.colorDistribution,
-    evidence: spec.evidence,
+    flowerGrid: {
+      cols: ref.dimensions_tiles?.w ?? null,
+      rows: ref.dimensions_tiles?.d ?? null,
+      totalFlowers: ref.flower_count,
+      tileSizeStuds: CANONICAL_FLOWER_TILE_SIZE_STUDS,
+      shape: isOvalMask ? 'oval' : ref.dimensions_tiles ? 'rect' : 'unknown',
+      verified: ref.dimensions_tiles !== null,
+      ...(isOvalMask
+        ? {
+            conflictNote:
+              'Stump Field has dimensions_tiles: null and low confidence in bss_world_reference.json; 563 oval flower tiles are decoupled from its rectangular FlowerZone trigger.',
+          }
+        : {}),
+    },
+    colorDistribution: {
+      primaryColor: mapPrimaryColor(ref),
+      documentedRatios: normalizeColorPct(ref),
+      visualFallbackRatios: null,
+      ratiosVerified: true,
+      note: 'Canonical flower_colors_pct bound directly from bss_world_reference.json.',
+    },
+    sizeDistribution: buildSizeDistribution(ref),
+    evidence: {
+      sources: ['src/data/bss_world_reference.json', ...ref.source_urls],
+      referenceAssets: [...ref.reference_images],
+      confidence: mapEvidenceConfidence(ref),
+      referenceConfidence: ref.confidence_level,
+      ...(extraNotes ? { notes: extraNotes } : {}),
+    },
   };
 }
 
-function makePortalEntry(
+function makePortalEntryFromRef(
   id: string,
   legacyTerrainId: string,
-  spec: {
-    canonicalName: string;
-    category: 'hub' | 'retro_brick';
-    requiredBees: number;
-    gateId: ProgressionGateId;
-    flowerGrid: FlowerGridMetadata;
-    colorDistribution: FieldColorDistributionMetadata;
-    evidence: FieldEvidenceMetadata;
-  },
+  referenceId: string,
+  category: 'hub' | 'retro_brick',
+  notes?: string,
 ): PortalFieldCatalogEntry {
   const portal = requirePortalField(legacyTerrainId);
+  const ref = requireCanonicalFieldRef(referenceId);
   return {
     id,
-    canonicalName: spec.canonicalName,
+    referenceId: ref.id,
+    canonicalName: ref.name,
     zone: portal.zone,
-    category: spec.category,
+    category,
     placement: 'instanced_portal',
-    requiredBees: spec.requiredBees,
-    gateId: spec.gateId,
+    requiredBees: ref.required_bees,
+    gateId: GATE_ID_BY_BEES[ref.required_bees] ?? null,
+    nectar: ref.nectar,
     geometry: null,
     portal: {
       portalId: portal.portalId,
@@ -269,517 +399,97 @@ function makePortalEntry(
       portalZ: portal.portalZ,
       legacyTerrainFieldId: portal.id,
     },
-    flowerGrid: spec.flowerGrid,
-    colorDistribution: spec.colorDistribution,
-    evidence: spec.evidence,
+    flowerGrid: {
+      cols: ref.dimensions_tiles?.w ?? null,
+      rows: ref.dimensions_tiles?.d ?? null,
+      totalFlowers: ref.flower_count,
+      tileSizeStuds: CANONICAL_FLOWER_TILE_SIZE_STUDS,
+      shape: ref.dimensions_tiles ? 'rect' : 'unknown',
+      verified: ref.dimensions_tiles !== null,
+    },
+    colorDistribution: {
+      primaryColor: mapPrimaryColor(ref),
+      documentedRatios: normalizeColorPct(ref),
+      visualFallbackRatios: null,
+      ratiosVerified: true,
+    },
+    sizeDistribution: buildSizeDistribution(ref),
+    evidence: {
+      sources: ['src/data/bss_world_reference.json', ...ref.source_urls],
+      referenceAssets: [...ref.reference_images],
+      confidence: mapEvidenceConfidence(ref),
+      referenceConfidence: ref.confidence_level,
+      ...(notes ? { notes } : {}),
+    },
   };
 }
 
 /**
- * All 18 continuous overworld fields: 17 regular open-world fields + 1 enclosed Ant Field.
+ * All 18 continuous overworld fields (17 regular mountain fields + 1 enclosed Ant Field),
+ * bound directly to `WORLD_REFERENCE` (`src/data/bss_world_reference.json`).
  */
 export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
-  // --- Starter Zone (0 Bees, 5 regular fields) ---
-  makeOverworldEntry('dandelion', {
-    canonicalName: 'Dandelion Field',
-    category: 'regular',
-    gateId: null,
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 36, rows: 18, totalFlowers: 648, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'white',
-      documentedRatios: null,
-      visualFallbackRatios: { white: 0.88, red: 0.06, blue: 0.06 },
-      ratiosVerified: false,
-      note: 'Primary color White verified in GAME_MECHANICS_DATABASE.md; exact R/B fleck ratios not numerically tabulated and estimated from public/references/fields/dandelion-field.webp.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L81', 'docs/GAME_MECHANICS_DATABASE.md#L75'],
-      referenceAssets: [
-        'public/references/fields/dandelion-field.webp',
-        'public/references/world-map/fields/00-dandelion-field.webp',
-      ],
-      confidence: 'partial',
-      notes: 'Grid 36x18 (648) and calibrated bounds verified; exact flower color/size percentages unverified.',
-    },
-  }),
-  makeOverworldEntry('sunflower', {
-    canonicalName: 'Sunflower Field',
-    category: 'regular',
-    gateId: null,
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 20, rows: 33, totalFlowers: 660, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'white',
-      documentedRatios: { white: 0.7, red: 0.15, blue: 0.15 },
-      visualFallbackRatios: null,
-      ratiosVerified: true,
-      note: 'Verified 70% White / 15% Red / 15% Blue in docs/GAME_MECHANICS_DATABASE.md#L74.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L82', 'docs/GAME_MECHANICS_DATABASE.md#L74'],
-      referenceAssets: [
-        'public/references/fields/sunflower-field.webp',
-        'public/references/world-map/fields/00-sunflower-field.webp',
-      ],
-      confidence: 'verified',
-      notes: 'Grid 20x33 (660), bounds, and 70/15/15 color ratio verified; per-size ratios remain unverified.',
-    },
-  }),
-  makeOverworldEntry('mushroom', {
-    canonicalName: 'Mushroom Field',
-    category: 'regular',
-    gateId: null,
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 32, rows: 23, totalFlowers: 736, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'red',
-      documentedRatios: null,
-      visualFallbackRatios: { white: 0.3, red: 0.7, blue: 0.0 },
-      ratiosVerified: false,
-      note: 'Primary color Red verified in GAME_MECHANICS_DATABASE.md; exact R/W split estimated from public/references/fields/mushroom-field.webp.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L83', 'docs/GAME_MECHANICS_DATABASE.md#L76'],
-      referenceAssets: [
-        'public/references/fields/mushroom-field.webp',
-        'public/references/world-map/fields/00-mushroom-field.webp',
-      ],
-      confidence: 'partial',
-      notes: 'Grid 32x23 (736) and bounds verified; exact color/size percentages unverified.',
-    },
-  }),
-  makeOverworldEntry('blue_flower', {
-    canonicalName: 'Blue Flower Field',
-    category: 'regular',
-    gateId: null,
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 43, rows: 17, totalFlowers: 731, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'blue',
-      documentedRatios: null,
-      visualFallbackRatios: { white: 0.35, red: 0.0, blue: 0.65 },
-      ratiosVerified: false,
-      note: 'Primary color Blue verified in GAME_MECHANICS_DATABASE.md; exact B/W split estimated from public/references/fields/blue-flower-field-gameplay-wide.webp.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L84', 'docs/GAME_MECHANICS_DATABASE.md#L77'],
-      referenceAssets: [
-        'public/references/fields/blue-flower-field-gameplay-wide.webp',
-        'public/references/world-map/fields/00-blue-flower-field.webp',
-      ],
-      confidence: 'partial',
-      notes: 'Grid 43x17 (731) and bounds verified; exact color/size percentages unverified.',
-    },
-  }),
-  makeOverworldEntry('clover', {
-    canonicalName: 'Clover Field',
-    category: 'regular',
-    gateId: null,
-    elevationConfidence: 'verified',
-    flowerGrid: {
-      cols: 26,
-      rows: 29,
-      totalFlowers: 754,
-      shape: 'rect',
-      verified: true,
-      conflictNote:
-        'MAP_REFERENCE_DATABASE.md#L85 specifies 26x29 (E-W x N-S) matching the 17.6x19.0 wu plot; GAME_MECHANICS_DATABASE.md#L78 lists transposed 29x26 with identical 754 total.',
-    },
-    colorDistribution: {
-      primaryColor: 'mixed',
-      documentedRatios: null,
-      visualFallbackRatios: { white: 0.34, red: 0.33, blue: 0.33 },
-      ratiosVerified: false,
-      note: 'Mixed (R/B/W) verified in GAME_MECHANICS_DATABASE.md; exact numeric ratios not tabulated and approximated evenly from public/references/fields/clover-field.webp.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L85', 'docs/GAME_MECHANICS_DATABASE.md#L78'],
-      referenceAssets: [
-        'public/references/fields/clover-field.webp',
-        'public/references/world-map/fields/00-clover-field.webp',
-      ],
-      confidence: 'partial',
-      notes: 'Total 754 and +3.5 wu plateau verified; axis transpose noted between map & mechanics docs; exact color/size percentages unverified.',
-    },
-  }),
-
-  // --- 5-Bee Zone (3 regular fields) ---
-  makeOverworldEntry('spider', {
-    canonicalName: 'Spider Field',
-    category: 'regular',
-    gateId: 'gate_5_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 28, rows: 26, totalFlowers: 728, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'white',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L86', 'docs/GAME_MECHANICS_DATABASE.md#L79'],
-      referenceAssets: ['public/references/world-map/fields/05-spider-field.webp'],
-      confidence: 'partial',
-    },
-  }),
-  makeOverworldEntry('strawberry', {
-    canonicalName: 'Strawberry Field',
-    category: 'regular',
-    gateId: 'gate_5_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 22, rows: 26, totalFlowers: 572, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'red',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L87', 'docs/GAME_MECHANICS_DATABASE.md#L80'],
-      referenceAssets: ['public/references/world-map/fields/05-strawberry-field.webp'],
-      confidence: 'partial',
-      notes: 'Minor minX delta preserved from worldTerrain.ts (-19.6 vs -21.4 in MAP_REFERENCE_DATABASE.md#L87).',
-    },
-  }),
-  makeOverworldEntry('bamboo', {
-    canonicalName: 'Bamboo Field',
-    category: 'regular',
-    gateId: 'gate_5_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 39, rows: 18, totalFlowers: 702, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'blue',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L88', 'docs/GAME_MECHANICS_DATABASE.md#L81'],
-      referenceAssets: ['public/references/world-map/fields/05-bamboo-field.webp'],
-      confidence: 'partial',
-    },
-  }),
-
-  // --- 10-Bee Zone (2 regular fields) ---
-  makeOverworldEntry('pineapple', {
-    canonicalName: 'Pineapple Patch',
-    category: 'regular',
-    gateId: 'gate_10_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: {
-      cols: 33,
-      rows: 23,
-      totalFlowers: 759,
-      shape: 'rect',
-      verified: true,
-      conflictNote: 'NW/NE edges are roof-overhung in top-down render; unobstructed visible footprint is 17.0x15.6 wu.',
-    },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-      note: '10-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L89'],
-      referenceAssets: ['public/references/world-map/fields/10-pineapple-patch.webp'],
-      confidence: 'partial',
-    },
-  }),
-  makeOverworldEntry('stump', {
-    canonicalName: 'Stump Field',
-    category: 'regular',
-    gateId: 'gate_10_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: null, rows: null, totalFlowers: 563, shape: 'circle', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-      note: '10-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L90'],
-      referenceAssets: ['public/references/world-map/fields/10-stump-field.webp'],
-      confidence: 'partial',
-    },
-  }),
-
-  // --- 15-Bee Zone (4 regular fields) ---
-  makeOverworldEntry('cactus', {
-    canonicalName: 'Cactus Field',
-    category: 'regular',
-    gateId: 'gate_15_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 33, rows: 18, totalFlowers: 594, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-      note: '15-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L91'],
-      referenceAssets: ['public/references/world-map/fields/15-cactus-field.webp'],
-      confidence: 'partial',
-      notes: 'Minor maxZ delta preserved from worldTerrain.ts (-60.2 vs -59.6 in MAP_REFERENCE_DATABASE.md#L91).',
-    },
-  }),
-  makeOverworldEntry('pumpkin', {
-    canonicalName: 'Pumpkin Patch',
-    category: 'regular',
-    gateId: 'gate_15_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 33, rows: 17, totalFlowers: 561, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L92'],
-      referenceAssets: ['public/references/world-map/fields/15-pumpkin-patch.webp'],
-      confidence: 'partial',
-    },
-  }),
-  makeOverworldEntry('pine_tree', {
-    canonicalName: 'Pine Tree Forest',
-    category: 'regular',
-    gateId: 'gate_15_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 23, rows: 31, totalFlowers: 713, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L93'],
-      referenceAssets: ['public/references/world-map/fields/15-pine-tree-forest.webp'],
-      confidence: 'partial',
-    },
-  }),
-  makeOverworldEntry('rose', {
-    canonicalName: 'Rose Field',
-    category: 'regular',
-    gateId: 'gate_15_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 31, rows: 20, totalFlowers: 620, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L94'],
-      referenceAssets: ['public/references/world-map/fields/15-rose-field.webp'],
-      confidence: 'partial',
-    },
-  }),
-
-  // --- 25-Bee Zone (1 regular field) ---
-  makeOverworldEntry('mountain_top', {
-    canonicalName: 'Mountain Top Field',
-    category: 'regular',
-    gateId: 'gate_25_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 24, rows: 28, totalFlowers: 672, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'red_blue',
-      documentedRatios: { white: 0.0, red: 0.5, blue: 0.5 },
-      visualFallbackRatios: null,
-      ratiosVerified: true,
-      note: 'Verified 50/50 Red/Blue Triple flowers in docs/GAME_MECHANICS_DATABASE.md#L82.',
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L95', 'docs/GAME_MECHANICS_DATABASE.md#L82'],
-      referenceAssets: [
-        'public/references/fields/mountain-top-field.webp',
-        'public/references/world-map/fields/25-mountain-top-field.webp',
-      ],
-      confidence: 'verified',
-    },
-  }),
-
-  // --- 35-Bee Zone (2 regular fields; estimated Y per MAP_REFERENCE_DATABASE.md#L206) ---
-  makeOverworldEntry('coconut', {
-    canonicalName: 'Coconut Field',
-    category: 'regular',
-    gateId: 'gate_35_bee',
-    elevationConfidence: 'estimated',
-    flowerGrid: { cols: 30, rows: 21, totalFlowers: 630, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L96', 'docs/MAP_REFERENCE_DATABASE.md#L206'],
-      referenceAssets: ['public/references/world-map/fields/35-coconut-field.webp'],
-      confidence: 'partial',
-      notes: 'X/Z pixel-verified; elevation +2.0 wu marked EST-Y in MAP_REFERENCE_DATABASE.md#L206.',
-    },
-  }),
-  makeOverworldEntry('pepper', {
-    canonicalName: 'Pepper Patch',
-    category: 'regular',
-    gateId: 'gate_35_bee',
-    elevationConfidence: 'estimated',
-    flowerGrid: { cols: 21, rows: 27, totalFlowers: 567, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L97', 'docs/MAP_REFERENCE_DATABASE.md#L206'],
-      referenceAssets: ['public/references/world-map/fields/35-pepper-patch.webp'],
-      confidence: 'partial',
-      notes: 'X/Z pixel-verified; elevation +6.0 wu marked EST-Y in MAP_REFERENCE_DATABASE.md#L206.',
-    },
-  }),
-
-  // --- 20-Bee Enclosed Challenge Field (1 ant field) ---
-  makeOverworldEntry('ant', {
-    canonicalName: 'Ant Field',
-    category: 'ant',
-    gateId: 'gate_20_bee',
-    elevationConfidence: 'verified',
-    flowerGrid: { cols: 32, rows: 12, totalFlowers: 384, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L98', 'docs/MAP_REFERENCE_DATABASE.md#L205'],
-      referenceAssets: ['public/references/world-map/fields/20-ant-field.webp'],
-      confidence: 'partial',
-      notes: 'Enclosed challenge arena box on continuous overworld; southern edge cropped +-1 wu in primary top-down render.',
-    },
-  }),
+  // Starter Zone (5 regular fields)
+  makeOverworldEntryFromRef('dandelion'),
+  makeOverworldEntryFromRef('sunflower'),
+  makeOverworldEntryFromRef('mushroom'),
+  makeOverworldEntryFromRef('blue_flower'),
+  makeOverworldEntryFromRef('clover', "Overhangs King Beetle's Lair (Y=-1) by 31 studs."),
+  // 5-Bee Zone (3 regular fields)
+  makeOverworldEntryFromRef('spider'),
+  makeOverworldEntryFromRef('strawberry'),
+  makeOverworldEntryFromRef('bamboo'),
+  // 10-Bee Zone (2 regular fields)
+  makeOverworldEntryFromRef('pineapple'),
+  makeOverworldEntryFromRef(
+    'stump',
+    'Estimated low-confidence oval (563 flowers) inside rectangular FlowerZone trigger; dimensions_tiles remains null.',
+  ),
+  // 15-Bee Zone (4 regular fields)
+  makeOverworldEntryFromRef('cactus', 'Separated from Pumpkin Patch by exact 5.0-stud wooden fence divider.'),
+  makeOverworldEntryFromRef('pumpkin', 'Immediately North of Cactus Field across 5.0-stud fence divider.'),
+  makeOverworldEntryFromRef('pine_tree'),
+  makeOverworldEntryFromRef('rose', 'Lower 15-Bee Red terrace (+16), flush with 5-Bee elevation.'),
+  // 25-Bee Zone (1 regular field)
+  makeOverworldEntryFromRef('mountain_top', 'Sole 0% white field (50R/50B) and 100% Level 3 (Triple) flowers.'),
+  // 35-Bee Zone (2 regular fields)
+  makeOverworldEntryFromRef('coconut'),
+  makeOverworldEntryFromRef('pepper'),
+  // 20-Bee Zone (1 enclosed challenge field)
+  makeOverworldEntryFromRef('ant', 'Enclosed Ant Challenge arena; Invigorating nectar metadata (planters disabled).'),
 ] as const;
 
 /**
- * All 5 instanced / portal fields (1 Hub + 4 Retro Brick), strictly separated from overworld geometry.
+ * All 5 separate instanced / sub-place portal fields (1 Hive Hub + 4 Retro Swarm Brick Fields),
+ * bound directly to `WORLD_REFERENCE` (`src/data/bss_world_reference.json`).
  */
 export const PORTAL_FIELD_CATALOG: readonly PortalFieldCatalogEntry[] = [
-  makePortalEntry('hub_field', 'hub_field', {
-    canonicalName: 'Hub Field',
-    category: 'hub',
-    requiredBees: 20,
-    gateId: 'gate_20_bee',
-    flowerGrid: { cols: null, rows: null, totalFlowers: 697, shape: 'unknown', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L99', 'docs/MAP_REFERENCE_DATABASE.md#L173'],
-      referenceAssets: ['public/references/world-map/fields/20-hub-field.webp'],
-      confidence: 'partial',
-      notes: 'Accessed via Hive Hub Portal in 20-Bee Zone; exact row/col layout unverified.',
-    },
-  }),
-  makePortalEntry('mixed_brick', 'retro_yellow_brick', {
-    canonicalName: 'Mixed Brick Field',
-    category: 'retro_brick',
-    requiredBees: 10,
-    gateId: 'gate_10_bee',
-    flowerGrid: { cols: 19, rows: 19, totalFlowers: 361, shape: 'rect', verified: true },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L100', 'docs/MAP_REFERENCE_DATABASE.md#L172'],
-      referenceAssets: ['public/references/world-map/transport/retro-brick-arena.webp'],
-      confidence: 'unverified',
-      notes:
-        'CONFLICT: docs/MAP_REFERENCE_DATABASE.md#L100 names this "Mixed Brick Field" (19x19 = 361), whereas worldTerrain.ts PORTAL_INSTANCED_FIELDS uses legacy id "retro_yellow_brick" ("Yellow Brick Field"). Preserved worldTerrain.ts untouched; flagged for reconciliation.',
-    },
-  }),
-  makePortalEntry('blue_brick', 'retro_blue_brick', {
-    canonicalName: 'Blue Brick Field',
-    category: 'retro_brick',
-    requiredBees: 10,
-    gateId: 'gate_10_bee',
-    flowerGrid: { cols: null, rows: null, totalFlowers: null, shape: 'unknown', verified: false },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L101', 'docs/MAP_REFERENCE_DATABASE.md#L172'],
-      referenceAssets: ['public/references/world-map/transport/retro-brick-arena.webp'],
-      confidence: 'unverified',
-      notes: 'Grid count and color ratios not documented in local references.',
-    },
-  }),
-  makePortalEntry('red_brick', 'retro_red_brick', {
-    canonicalName: 'Red Brick Field',
-    category: 'retro_brick',
-    requiredBees: 10,
-    gateId: 'gate_10_bee',
-    flowerGrid: { cols: null, rows: null, totalFlowers: null, shape: 'unknown', verified: false },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L102', 'docs/MAP_REFERENCE_DATABASE.md#L172'],
-      referenceAssets: ['public/references/world-map/transport/retro-brick-arena.webp'],
-      confidence: 'unverified',
-      notes: 'Grid count and color ratios not documented in local references.',
-    },
-  }),
-  makePortalEntry('white_brick', 'retro_green_brick', {
-    canonicalName: 'White Brick Field',
-    category: 'retro_brick',
-    requiredBees: 10,
-    gateId: 'gate_10_bee',
-    flowerGrid: { cols: null, rows: null, totalFlowers: null, shape: 'unknown', verified: false },
-    colorDistribution: {
-      primaryColor: 'unverified',
-      documentedRatios: null,
-      visualFallbackRatios: null,
-      ratiosVerified: false,
-    },
-    evidence: {
-      sources: ['docs/MAP_REFERENCE_DATABASE.md#L103', 'docs/MAP_REFERENCE_DATABASE.md#L172'],
-      referenceAssets: ['public/references/world-map/transport/retro-brick-arena.webp'],
-      confidence: 'unverified',
-      notes:
-        'CONFLICT: docs/MAP_REFERENCE_DATABASE.md#L103 names this "White Brick Field", whereas worldTerrain.ts PORTAL_INSTANCED_FIELDS uses legacy id "retro_green_brick" ("Green Brick Field"). Preserved worldTerrain.ts untouched; flagged for reconciliation.',
-    },
-  }),
+  makePortalEntryFromRef('hub_field', 'hub_field', 'hub_field', 'hub'),
+  makePortalEntryFromRef(
+    'mixed_brick',
+    'retro_yellow_brick',
+    'mixed_brick_field',
+    'retro_brick',
+    'CONFLICT: Legacy worldTerrain.ts id retro_yellow_brick reconciled to canonical Mixed Brick Field (Stage 5 migrates sub-place portals).',
+  ),
+  makePortalEntryFromRef('blue_brick', 'retro_blue_brick', 'blue_brick_field', 'retro_brick'),
+  makePortalEntryFromRef('red_brick', 'retro_red_brick', 'red_brick_field', 'retro_brick'),
+  makePortalEntryFromRef(
+    'white_brick',
+    'retro_green_brick',
+    'white_brick_field',
+    'retro_brick',
+    'CONFLICT: Legacy worldTerrain.ts id retro_green_brick reconciled to canonical White Brick Field (Stage 5 migrates sub-place portals).',
+  ),
 ] as const;
 
-/** Complete 23-field reconciled catalog (17 regular + 1 ant + 1 hub + 4 retro_brick). */
+/** Complete 23-field reconciled catalog (17 regular + 1 ant + 1 hub + 4 retro_brick = 13,735 flowers). */
 export const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
   ...OVERWORLD_FIELD_CATALOG,
   ...PORTAL_FIELD_CATALOG,
 ] as const;
 
-/** The 5 Starter Meadow overworld fields populated in Task 2.3. */
+/** The 5 Starter Meadow overworld fields. */
 export const STARTER_MEADOW_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] =
   OVERWORLD_FIELD_CATALOG.filter((f) => f.requiredBees === 0);
 
@@ -815,7 +525,7 @@ function makeGateEntry(
 }
 
 /**
- * All 7 progression gate metadata records reconciled between worldTerrain.ts and MAP_REFERENCE_DATABASE.md.
+ * All 7 progression gate metadata records (coordinates migrated in Stage 4).
  */
 export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = [
   makeGateEntry('gate_5_bee', {
@@ -828,7 +538,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L119', 'docs/GAME_MECHANICS_DATABASE.md#L79-L81'],
       referenceAssets: ['public/references/world-map/gates/05-basic-bee-gate.webp'],
       confidence: 'partial',
-      notes: 'worldTerrain.ts anchor (15.8, 4.5, -39.2) vs MAP_REFERENCE_DATABASE.md (15.6, 4.5, -38.4); terrain anchor preserved.',
     },
   }),
   makeGateEntry('gate_10_bee', {
@@ -841,7 +550,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L120'],
       referenceAssets: ['public/references/world-map/gates/10-brave-bee-gate.webp'],
       confidence: 'partial',
-      notes: 'worldTerrain.ts anchor (55.8, 9.5, -61.4) vs MAP_REFERENCE_DATABASE.md (55.8, 9.5, -61.6); Retro Swarm Portal sits inside 10-Bee Zone.',
     },
   }),
   makeGateEntry('gate_15_bee', {
@@ -854,7 +562,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L121'],
       referenceAssets: ['public/references/world-map/gates/15-honey-bee-gate.webp'],
       confidence: 'partial',
-      notes: 'worldTerrain.ts anchor (-23.8, 9.5, -60.6) vs MAP_REFERENCE_DATABASE.md (-23.8, 9.5, -59.6).',
     },
   }),
   makeGateEntry('gate_20_bee', {
@@ -867,7 +574,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L122'],
       referenceAssets: ['public/references/world-map/gates/20-ant-gate.webp'],
       confidence: 'partial',
-      notes: 'worldTerrain.ts anchor (25.6, 1.0, 24.8) vs MAP_REFERENCE_DATABASE.md (25.6, 1.0, 24.4); Hive Hub Portal sits inside 20-Bee Zone.',
     },
   }),
   makeGateEntry('gate_25_bee', {
@@ -880,7 +586,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L123', 'docs/GAME_MECHANICS_DATABASE.md#L82'],
       referenceAssets: ['public/references/world-map/gates/25-lion-bee-gate.webp'],
       confidence: 'partial',
-      notes: 'worldTerrain.ts anchor (34.2, 18.5, -64.2) vs MAP_REFERENCE_DATABASE.md (33.4, 18.5, -63.6).',
     },
   }),
   makeGateEntry('gate_30_bee', {
@@ -896,7 +601,7 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
         'public/references/world-map/full-map/bear-gate-30bee-birdseye.webp',
       ],
       confidence: 'verified',
-      notes: '30-Bee Onett platform intentionally has 0 flower fields (verified in MAP_REFERENCE_DATABASE.md#L105). Exact coordinates match (22.6, 18.5, -96.8).',
+      notes: '30-Bee zone intentionally has 0 flower fields.',
     },
   }),
   makeGateEntry('gate_35_bee', {
@@ -909,7 +614,6 @@ export const PROGRESSION_GATE_CATALOG: readonly ProgressionGateCatalogEntry[] = 
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L125'],
       referenceAssets: ['public/references/world-map/gates/35-windy-bee-gate.webp'],
       confidence: 'verified',
-      notes: 'Exact coordinates match (-45.8, 0.0, 18.6).',
     },
   }),
 ] as const;

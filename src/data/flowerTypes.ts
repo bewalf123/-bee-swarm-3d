@@ -146,29 +146,45 @@ export interface FlowerSizeWeights {
 }
 
 /**
- * Tunable Stage 2 simulation defaults for Starter Meadow field size distributions.
- * Exact per-field flower size percentages are not numerically tabulated in local docs
- * (`verified: false`); starter fields skew toward Single/Double with rarer Triple/Large/Star tiles.
+ * Tunable simulation defaults used ONLY when a field's `flower_sizes_pct` is `null` in
+ * `src/data/bss_world_reference.json` (`sizesVerified: false`). Fields with verified
+ * percentages in the canonical JSON (Sunflower, Dandelion, Mushroom, Blue Flower,
+ * Mountain Top) always use their exact verified weights instead.
  */
+export const TUNABLE_DEFAULT_SIZE_WEIGHTS_BY_TIER: Readonly<Record<number, FlowerSizeWeights>> = {
+  0: { single: 0.72, double: 0.22, triple: 0.05, large: 0.008, star: 0.002 },
+  5: { single: 0.52, double: 0.34, triple: 0.12, large: 0.015, star: 0.005 },
+  10: { single: 0.35, double: 0.40, triple: 0.21, large: 0.03, star: 0.01 },
+  15: { single: 0.28, double: 0.38, triple: 0.28, large: 0.045, star: 0.015 },
+  20: { single: 0.22, double: 0.38, triple: 0.32, large: 0.06, star: 0.02 },
+  25: { single: 0.0, double: 0.0, triple: 1.0, large: 0.0, star: 0.0 },
+  35: { single: 0.10, double: 0.25, triple: 0.50, large: 0.11, star: 0.04 },
+} as const;
+
+/** Backward-compatible starter-field tunable fallback map (used only when JSON `flower_sizes_pct` is null). */
 export const STARTER_FIELD_SIZE_WEIGHTS: Readonly<Record<string, FlowerSizeWeights>> = {
-  dandelion: { single: 0.72, double: 0.22, triple: 0.05, large: 0.008, star: 0.002 },
-  sunflower: { single: 0.68, double: 0.24, triple: 0.06, large: 0.015, star: 0.005 },
-  mushroom: { single: 0.66, double: 0.25, triple: 0.07, large: 0.015, star: 0.005 },
-  blue_flower: { single: 0.65, double: 0.26, triple: 0.07, large: 0.015, star: 0.005 },
+  dandelion: { single: 0.85, double: 0.15, triple: 0.0, large: 0.0, star: 0.0 },
+  sunflower: { single: 0.92, double: 0.08, triple: 0.0, large: 0.0, star: 0.0 },
+  mushroom: { single: 0.88, double: 0.12, triple: 0.0, large: 0.0, star: 0.0 },
+  blue_flower: { single: 0.90, double: 0.10, triple: 0.0, large: 0.0, star: 0.0 },
   clover: { single: 0.45, double: 0.35, triple: 0.14, large: 0.045, star: 0.015 },
 } as const;
 
-/** Simulation tuning constants (explicitly marked as Stage 2 defaults, not server-exact). */
+/**
+ * Stage 3 simulation constants calibrated for canonical 1:1 Roblox studs (`4.0 × 4.0` studs per flower tile).
+ */
 export const FLOWER_SIMULATION_CONFIG = {
+  /** Canonical Bee Swarm Simulator square flower tile footprint (4 × 4 studs). */
+  tileSizeStuds: 4.0,
   /** Short pause after harvest before smooth upward regrowth begins (seconds). */
   regrowthDelaySeconds: 1.5,
-  /** Full height of a raised square flower tile block (world units). */
-  tileBlockHeightWu: 0.28,
-  /** Vertical clearance above field elevation for a full tile top face (world units). */
-  fullTileTopOffsetWu: 0.30,
-  /** Maximum downward sink distance when pollen reaches 0 (exposes dark recessed sides). */
-  maxTileSinkWu: 0.24,
-  /** Slight horizontal inset between adjacent square tiles to show crisp BSS grid seams. */
+  /** Full vertical height of a raised 4×4 stud square flower tile block (studs). */
+  tileBlockHeightWu: 1.1,
+  /** Vertical clearance above field elevation for a full tile top face (studs). */
+  fullTileTopOffsetWu: 1.15,
+  /** Maximum downward sink distance when pollen reaches 0 (exposes dark shadowed sides). */
+  maxTileSinkWu: 0.95,
+  /** Slight horizontal inset between adjacent 4×4 square tiles to show crisp BSS grid seams. */
   tileSeamScale: 0.96,
 } as const;
 

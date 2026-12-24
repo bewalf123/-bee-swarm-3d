@@ -29,6 +29,7 @@ import {
 } from './worldLandmarksUpper';
 import { OVERWORLD_FIELD_CATALOG } from '../../data/fieldCatalog';
 import {
+  ALL_FIELD_PROP_EXCLUSIONS,
   FlowerFieldSystem,
   type FlowerAreaHarvestResult,
   type TotalFlowerSystemStats,
@@ -890,15 +891,15 @@ export class WorldEnvironment {
     x2: number,
     z2: number,
     yBase: number,
-    whiteMat: THREE.Material,
+    fenceMat: THREE.Material,
     castShadow: boolean,
   ): void {
     const length = Math.hypot(x2 - x1, z2 - z1);
     const angle = Math.atan2(x2 - x1, z2 - z1);
-    const pickets = Math.max(2, Math.round(length / 0.85));
+    const pickets = Math.max(2, Math.round(length / 2.6));
 
-    const picketGeo = new THREE.BoxGeometry(0.14, 1.35, 0.3);
-    const railGeo = new THREE.BoxGeometry(0.12, 0.16, length);
+    const picketGeo = new THREE.BoxGeometry(0.4, 3.6, 0.85);
+    const railGeo = new THREE.BoxGeometry(0.32, 0.42, length);
     this.bag.geometries.push(picketGeo, railGeo);
 
     const group = new THREE.Group();
@@ -907,14 +908,14 @@ export class WorldEnvironment {
 
     for (let i = 0; i <= pickets; i++) {
       const t = i / pickets - 0.5;
-      const picket = new THREE.Mesh(picketGeo, whiteMat);
-      picket.position.set(0, 0.68, t * length);
+      const picket = new THREE.Mesh(picketGeo, fenceMat);
+      picket.position.set(0, 1.8, t * length);
       picket.castShadow = castShadow;
       group.add(picket);
     }
 
-    for (const ry of [0.38, 0.94]) {
-      const rail = new THREE.Mesh(railGeo, whiteMat);
+    for (const ry of [1.0, 2.55]) {
+      const rail = new THREE.Mesh(railGeo, fenceMat);
       rail.position.set(0, ry, 0);
       group.add(rail);
     }
@@ -930,6 +931,7 @@ export class WorldEnvironment {
     const stemMat = new THREE.MeshStandardMaterial({ color: 0x1d7032, roughness: 0.74 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
     const brownMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.84 });
+    const woodFenceMat = new THREE.MeshStandardMaterial({ color: 0x8d5d33, roughness: 0.82 });
     const redMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.52 });
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xe7d6b5, roughness: 0.78 });
     const blueMat = new THREE.MeshStandardMaterial({ color: 0x2979ff, roughness: 0.52 });
@@ -944,6 +946,7 @@ export class WorldEnvironment {
       stemMat,
       yellowMat,
       brownMat,
+      woodFenceMat,
       redMat,
       creamMat,
       blueMat,
@@ -955,25 +958,26 @@ export class WorldEnvironment {
       antGreenMat,
     );
 
-    const stemGeo = new THREE.CylinderGeometry(0.14, 0.18, 4.6, 8);
-    const globeGeo = new THREE.SphereGeometry(1.15, 14, 10);
-    const sunDiscGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.32, 12);
+    // 1:1 Roblox stud oversized field prop geometries (scaled cleanly alongside 4x4 stud flower tiles)
+    const stemGeo = new THREE.CylinderGeometry(0.42, 0.54, 13.5, 8);
+    const globeGeo = new THREE.SphereGeometry(3.4, 14, 10);
+    const sunDiscGeo = new THREE.CylinderGeometry(3.2, 3.2, 0.9, 12);
     sunDiscGeo.rotateX(Math.PI / 2);
-    const sunCoreGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.4, 12);
+    const sunCoreGeo = new THREE.CylinderGeometry(1.75, 1.75, 1.15, 12);
     sunCoreGeo.rotateX(Math.PI / 2);
-    const mushCapGeo = new THREE.CylinderGeometry(1.9, 2.2, 0.95, 12);
-    const mushSpotGeo = new THREE.BoxGeometry(0.52, 0.26, 0.52);
-    const mushStalkGeo = new THREE.CylinderGeometry(0.55, 0.68, 2.5, 10);
-    const leafGeo = new THREE.CylinderGeometry(0.68, 0.68, 0.22, 10);
-    const bambooGeo = new THREE.CylinderGeometry(0.32, 0.36, 7.2, 8);
-    const pineBodyGeo = new THREE.ConeGeometry(2.6, 8.2, 6);
-    const trunkGeo = new THREE.CylinderGeometry(0.55, 0.72, 4.0, 8);
-    const berryGeo = new THREE.ConeGeometry(1.1, 1.9, 8);
+    const mushCapGeo = new THREE.CylinderGeometry(5.2, 6.2, 2.7, 12);
+    const mushSpotGeo = new THREE.BoxGeometry(1.45, 0.7, 1.45);
+    const mushStalkGeo = new THREE.CylinderGeometry(1.6, 2.0, 7.2, 10);
+    const leafGeo = new THREE.CylinderGeometry(1.9, 1.9, 0.62, 10);
+    const bambooGeo = new THREE.CylinderGeometry(0.95, 1.1, 21.0, 8);
+    const pineBodyGeo = new THREE.ConeGeometry(7.2, 24.0, 6);
+    const trunkGeo = new THREE.CylinderGeometry(1.6, 2.1, 11.5, 8);
+    const berryGeo = new THREE.ConeGeometry(3.2, 5.5, 8);
     berryGeo.rotateX(Math.PI);
-    const pineappleGeo = new THREE.CylinderGeometry(1.45, 1.55, 3.2, 10);
-    const cactusGeo = new THREE.BoxGeometry(0.95, 3.8, 0.95);
-    const pumpkinGeo = new THREE.BoxGeometry(2.2, 1.8, 2.2);
-    const chiliGeo = new THREE.ConeGeometry(0.95, 5.2, 8);
+    const pineappleGeo = new THREE.CylinderGeometry(4.2, 4.5, 9.2, 10);
+    const cactusGeo = new THREE.BoxGeometry(2.6, 11.2, 2.6);
+    const pumpkinGeo = new THREE.BoxGeometry(6.2, 5.2, 6.2);
+    const chiliGeo = new THREE.ConeGeometry(2.8, 14.5, 8);
     chiliGeo.rotateZ(Math.PI * 0.46);
     this.bag.geometries.push(
       stemGeo,
@@ -1016,26 +1020,38 @@ export class WorldEnvironment {
       const repX = Math.max(2, Math.round(w / 9));
       const repY = Math.max(2, Math.round(d / 9));
 
-      if (plot.theme === 'ant') {
-        const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
-        this.bag.geometries.push(bedGeo);
-        const bed = new THREE.Mesh(bedGeo, antGreenMat);
-        bed.position.set(cx, plot.elevation + 0.08, cz);
-        bed.receiveShadow = true;
-        this.root.add(bed);
-        continue;
-      }
-
       if (this.flowerFieldSystem.getField(plot.id)) {
-        // Stage 2 (Task 2.3): live instanced flower tiles populate this Starter Meadow field
-        // (full top at elevation + 0.30, depleted top at elevation + 0.06); place a recessed
-        // soil bed (top at elevation + 0.04) beneath the tiles with zero z-fighting.
-        const bedGeo = new THREE.BoxGeometry(w, 0.04, d);
-        this.bag.geometries.push(bedGeo);
-        const bed = new THREE.Mesh(bedGeo, liveFieldSoilMat);
-        bed.position.set(cx, plot.elevation + 0.02, cz);
-        bed.receiveShadow = true;
-        this.root.add(bed);
+        // Stage 3: live 4x4 stud instanced flower tiles populate all 18 overworld fields
+        // (full tile top at elevation + 1.15, depleted tile top at elevation + 0.20).
+        // Place a recessed soil bed (top at elevation + 0.10) beneath the tiles with zero z-fighting.
+        if (plot.flowerMaskShape === 'oval') {
+          const rx = plot.flowerMaskRadiusX ?? w * 0.5;
+          const rz = plot.flowerMaskRadiusZ ?? d * 0.5;
+          const bedGeo = new THREE.CylinderGeometry(1, 1, 0.1, 32);
+          const barkRingGeo = new THREE.TorusGeometry(rx + 4.5, 4.8, 10, 32);
+          barkRingGeo.rotateX(Math.PI / 2);
+          this.bag.geometries.push(bedGeo, barkRingGeo);
+
+          const bed = new THREE.Mesh(bedGeo, liveFieldSoilMat);
+          bed.position.set(cx, plot.elevation + 0.05, cz);
+          bed.scale.set(rx + 1.5, 1, rz + 1.5);
+          bed.receiveShadow = true;
+
+          const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
+          barkRing.position.set(cx, plot.elevation + 2.4, cz);
+          barkRing.scale.set(1, 0.72, rz / rx);
+          barkRing.castShadow = castShadow;
+          barkRing.receiveShadow = true;
+          this.root.add(bed, barkRing);
+        } else {
+          const bedMat = plot.theme === 'ant' ? antGreenMat : liveFieldSoilMat;
+          const bedGeo = new THREE.BoxGeometry(w, 0.1, d);
+          this.bag.geometries.push(bedGeo);
+          const bed = new THREE.Mesh(bedGeo, bedMat);
+          bed.position.set(cx, plot.elevation + 0.05, cz);
+          bed.receiveShadow = true;
+          this.root.add(bed);
+        }
       } else {
         const fieldTex = createFieldGridTexture(
           accentHex,
@@ -1052,22 +1068,6 @@ export class WorldEnvironment {
         });
         this.bag.materials.push(bedMat);
 
-        if (plot.shape === 'circle') {
-          const r = plot.radius ?? w * 0.5;
-          const bedGeo = new THREE.CylinderGeometry(r, r, 0.2, 24);
-          const barkRingGeo = new THREE.TorusGeometry(r + 1.8, 2.2, 8, 20);
-          barkRingGeo.rotateX(Math.PI / 2);
-          this.bag.geometries.push(bedGeo, barkRingGeo);
-          const bed = new THREE.Mesh(bedGeo, bedMat);
-          bed.position.set(cx, plot.elevation + 0.1, cz);
-          bed.receiveShadow = true;
-          const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
-          barkRing.position.set(cx, plot.elevation + 1.1, cz);
-          barkRing.scale.set(1, 0.85, 1);
-          this.root.add(bed, barkRing);
-          continue;
-        }
-
         const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
         this.bag.geometries.push(bedGeo);
         const bed = new THREE.Mesh(bedGeo, bedMat);
@@ -1076,37 +1076,33 @@ export class WorldEnvironment {
         this.root.add(bed);
       }
 
-      // Iconic oversized blocky field landmarks matching the 4K panorama & top-down map
+      const propSpecs = ALL_FIELD_PROP_EXCLUSIONS[plot.id] ?? [];
+
+      // Iconic oversized blocky field landmarks placed 1-to-1 with FlowerFieldSystem prop exclusions
       if (plot.theme === 'dandelion') {
-        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 6.5, plot.maxZ, plot.elevation, whiteMat, castShadow);
-        this.buildWhitePicketFenceRun(plot.maxX - 6.5, plot.maxZ, plot.maxX, plot.maxZ, plot.elevation, whiteMat, castShadow);
-        for (const [dx, dz, sc] of [
-          [18.5, -6.4, 1.15],
-          [20.2, -13.2, 1.0],
-          [1.6, -15.4, 0.85],
-          [12.5, -15.8, 0.9],
-        ]) {
+        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 26.0, plot.maxZ, plot.elevation, whiteMat, castShadow);
+        this.buildWhitePicketFenceRun(plot.maxX - 26.0, plot.maxZ, plot.maxX, plot.maxZ, plot.elevation, whiteMat, castShadow);
+        const scales = [1.15, 1.0, 0.88, 0.94];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const stem = new THREE.Mesh(stemGeo, stemMat);
           stem.scale.set(1, sc, 1);
-          stem.position.set(dx, 2.3 * sc, dz);
+          stem.position.set(p.x, plot.elevation + 6.75 * sc, p.z);
           const globe = new THREE.Mesh(globeGeo, whiteMat);
           globe.scale.setScalar(sc);
-          globe.position.set(dx, 4.7 * sc, dz);
+          globe.position.set(p.x, plot.elevation + 13.8 * sc, p.z);
           this.root.add(stem, globe);
-        }
+        });
       } else if (plot.theme === 'sunflower') {
-        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 5.0, plot.maxZ, plot.elevation, whiteMat, castShadow);
-        for (const [sx, sz, sc] of [
-          [-24.8, -9.2, 1.1],
-          [-24.4, -27.2, 1.05],
-          [-14.2, -14.8, 0.95],
-          [-14.4, -24.5, 0.9],
-        ]) {
+        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 20.0, plot.maxZ, plot.elevation, whiteMat, castShadow);
+        const scales = [1.1, 1.05, 0.95, 0.9];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const stem = new THREE.Mesh(stemGeo, stemMat);
           stem.scale.set(1.1, sc * 0.9, 1.1);
-          stem.position.set(sx, 2.0 * sc, sz);
+          stem.position.set(p.x, plot.elevation + 6.0 * sc, p.z);
           const headGroup = new THREE.Group();
-          headGroup.position.set(sx, 4.2 * sc, sz);
+          headGroup.position.set(p.x, plot.elevation + 12.2 * sc, p.z);
           headGroup.rotation.y = Math.PI * 0.25;
           headGroup.scale.setScalar(sc);
           headGroup.add(
@@ -1114,82 +1110,76 @@ export class WorldEnvironment {
             new THREE.Mesh(sunCoreGeo, brownMat),
           );
           this.root.add(stem, headGroup);
-        }
+        });
       } else if (plot.theme === 'mushroom') {
-        for (const [mx, mz, sc] of [
-          [-5.2, -26.8, 1.35],
-          [6.8, -32.2, 1.05],
-          [1.2, -24.4, 0.85],
-        ]) {
+        const scales = [1.22, 1.0, 0.86];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const mGroup = new THREE.Group();
-          mGroup.position.set(mx, plot.elevation, mz);
+          mGroup.position.set(p.x, plot.elevation, p.z);
           mGroup.scale.setScalar(sc);
           const stalk = new THREE.Mesh(mushStalkGeo, creamMat);
-          stalk.position.y = 1.25;
+          stalk.position.y = 3.6;
           const cap = new THREE.Mesh(mushCapGeo, redMat);
-          cap.position.y = 2.75;
+          cap.position.y = 7.9;
           mGroup.add(stalk, cap);
           for (const [ox, oz] of [
-            [1.0, 0.7],
-            [-1.1, 0.6],
-            [0.2, -1.2],
-            [-0.6, -0.8],
+            [2.8, 2.0],
+            [-3.0, 1.7],
+            [0.6, -3.2],
+            [-1.7, -2.2],
           ]) {
             const spot = new THREE.Mesh(mushSpotGeo, whiteMat);
-            spot.position.set(ox, 3.22, oz);
+            spot.position.set(ox, 9.25, oz);
             mGroup.add(spot);
           }
           this.root.add(mGroup);
-        }
+        });
       } else if (plot.theme === 'blue_flower') {
-        for (const [bx, bz, sc] of [
-          [29.0, -35.8, 0.95],
-          [42.0, -35.5, 1.05],
-          [52.4, -29.0, 0.9],
-        ]) {
+        const scales = [0.95, 1.08, 0.92];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const stem = new THREE.Mesh(stemGeo, stemMat);
           stem.scale.set(0.95, sc * 0.78, 0.95);
-          stem.position.set(bx, 1.8 * sc, bz);
+          stem.position.set(p.x, plot.elevation + 5.2 * sc, p.z);
           const head = new THREE.Group();
-          head.position.set(bx, 3.6 * sc, bz);
+          head.position.set(p.x, plot.elevation + 10.6 * sc, p.z);
           head.rotation.y = -0.25;
-          head.scale.setScalar(sc * 0.92);
+          head.scale.setScalar(sc * 0.94);
           head.add(
             new THREE.Mesh(sunDiscGeo, blueMat),
             new THREE.Mesh(sunCoreGeo, yellowMat),
           );
           this.root.add(stem, head);
-        }
+        });
       } else if (plot.theme === 'clover') {
-        for (const [lx, lz, sc] of [
-          [47.5, -22.2, 1.35],
-          [35.8, -9.2, 1.05],
-        ]) {
+        const scales = [1.28, 1.02];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const stem = new THREE.Mesh(stemGeo, stemMat);
           stem.scale.set(0.9, sc * 0.78, 0.9);
-          stem.position.set(lx, plot.elevation + 1.8 * sc, lz);
+          stem.position.set(p.x, plot.elevation + 5.2 * sc, p.z);
           const crown = new THREE.Group();
-          crown.position.set(lx, plot.elevation + 3.6 * sc, lz);
+          crown.position.set(p.x, plot.elevation + 10.6 * sc, p.z);
           crown.scale.setScalar(sc);
           for (const [ox, oz] of [
-            [0.58, 0],
-            [-0.58, 0],
-            [0, 0.58],
-            [0, -0.58],
+            [1.65, 0],
+            [-1.65, 0],
+            [0, 1.65],
+            [0, -1.65],
           ]) {
             const leaf = new THREE.Mesh(leafGeo, cloverMat);
             leaf.position.set(ox, 0, oz);
             crown.add(leaf);
           }
           this.root.add(stem, crown);
-        }
+        });
       } else if (plot.theme === 'spider') {
-        // White picket fence + iconic white Spiderweb frame mounted on cliff behind Spider Field
-        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 5.5, plot.maxZ, plot.elevation, whiteMat, castShadow);
+        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ, plot.minX + 22.0, plot.maxZ, plot.elevation, whiteMat, castShadow);
         const webGroup = new THREE.Group();
-        webGroup.position.set(2.5, plot.elevation + 3.8, -58.8);
-        const spokeGeo = new THREE.BoxGeometry(0.18, 5.2, 0.14);
-        const ringWebGeo = new THREE.TorusGeometry(1.8, 0.11, 6, 8);
+        webGroup.position.set(cx, plot.elevation + 11.5, plot.minZ - 3.5);
+        const spokeGeo = new THREE.BoxGeometry(0.48, 15.0, 0.36);
+        const ringWebGeo = new THREE.TorusGeometry(5.2, 0.3, 6, 8);
         this.bag.geometries.push(spokeGeo, ringWebGeo);
         for (let s = 0; s < 4; s++) {
           const sp = new THREE.Mesh(spokeGeo, whiteMat);
@@ -1199,101 +1189,89 @@ export class WorldEnvironment {
         webGroup.add(new THREE.Mesh(ringWebGeo, whiteMat));
         this.root.add(webGroup);
       } else if (plot.theme === 'strawberry') {
-        for (const [bx, bz] of [
-          [-17.2, -55.2],
-          [-8.6, -54.0],
-        ]) {
+        propSpecs.forEach((p) => {
           const berry = new THREE.Mesh(berryGeo, redMat);
-          berry.position.set(bx, plot.elevation + 1.05, bz);
+          berry.position.set(p.x, plot.elevation + 3.0, p.z);
           this.root.add(berry);
-        }
+        });
       } else if (plot.theme === 'bamboo') {
-        // Tall bamboo stalks lining North edge of Bamboo Field (visible in 4K panorama!)
-        for (let b = 0; b < 7; b++) {
+        propSpecs.forEach((p, b) => {
           const stalk = new THREE.Mesh(bambooGeo, bambooMat);
-          stalk.position.set(26.8 + b * 3.8, plot.elevation + 3.6, -58.0);
+          stalk.position.set(p.x, plot.elevation + 10.5, p.z);
           stalk.scale.y = 0.85 + (b % 3) * 0.22;
           this.root.add(stalk);
-        }
+        });
       } else if (plot.theme === 'pineapple') {
-        for (const [px, pz, sc] of [
-          [66.4, -88.2, 1.25],
-          [55.6, -86.5, 0.95],
-        ]) {
+        const scales = [1.22, 0.96];
+        propSpecs.forEach((p, idx) => {
+          const sc = scales[idx % scales.length];
           const pBody = new THREE.Mesh(pineappleGeo, yellowMat);
-          pBody.position.set(px, plot.elevation + 1.6 * sc, pz);
+          pBody.position.set(p.x, plot.elevation + 4.6 * sc, p.z);
           pBody.scale.setScalar(sc);
           const pCrown = new THREE.Mesh(leafGeo, cloverMat);
-          pCrown.position.set(px, plot.elevation + 3.4 * sc, pz);
+          pCrown.position.set(p.x, plot.elevation + 9.8 * sc, p.z);
           pCrown.scale.set(sc * 1.9, sc * 3.5, sc * 1.9);
           this.root.add(pBody, pCrown);
-        }
+        });
       } else if (plot.theme === 'cactus') {
-        for (const [kx, kz] of [
-          [-24.2, -62.4],
-          [-7.4, -69.2],
-          [-15.5, -62.0],
-        ]) {
+        // Canonical 5.0-stud wooden divider fence between Cactus Field (minZ=-475) and Pumpkin Patch (maxZ=-480)
+        this.buildWhitePicketFenceRun(
+          plot.minX + 4.0,
+          plot.minZ - 2.5,
+          plot.maxX - 4.0,
+          plot.minZ - 2.5,
+          plot.elevation,
+          woodFenceMat,
+          castShadow,
+        );
+        propSpecs.forEach((p) => {
           const c = new THREE.Mesh(cactusGeo, cactusMat);
-          c.position.set(kx, plot.elevation + 1.9, kz);
+          c.position.set(p.x, plot.elevation + 5.6, p.z);
           this.root.add(c);
-        }
+        });
       } else if (plot.theme === 'pumpkin') {
-        for (const [px, pz] of [
-          [-24.2, -83.2],
-          [-7.2, -83.0],
-          [-15.0, -75.8],
-        ]) {
-          const p = new THREE.Mesh(pumpkinGeo, orangeMat);
-          p.position.set(px, plot.elevation + 0.95, pz);
-          this.root.add(p);
-        }
+        propSpecs.forEach((p) => {
+          const pumpkin = new THREE.Mesh(pumpkinGeo, orangeMat);
+          pumpkin.position.set(p.x, plot.elevation + 2.6, p.z);
+          this.root.add(pumpkin);
+        });
       } else if (plot.theme === 'pine_tree') {
-        for (const [tx, tz] of [
-          [-45.0, -88.0],
-          [-33.5, -88.0],
-          [-45.0, -72.0],
-          [-33.8, -72.5],
-        ]) {
+        propSpecs.forEach((p) => {
           const trunk = new THREE.Mesh(trunkGeo, brownMat);
-          trunk.position.set(tx, plot.elevation + 2.0, tz);
+          trunk.position.set(p.x, plot.elevation + 5.75, p.z);
           const foliage = new THREE.Mesh(pineBodyGeo, pineMat);
-          foliage.position.set(tx, plot.elevation + 6.4, tz);
+          foliage.position.set(p.x, plot.elevation + 18.5, p.z);
           this.root.add(trunk, foliage);
-        }
+        });
+      } else if (plot.theme === 'rose') {
+        // Outer perimeter fence framing Rose Field on lower +16 shelf
+        this.buildWhitePicketFenceRun(plot.minX, plot.maxZ + 1.5, plot.maxX, plot.maxZ + 1.5, plot.elevation, whiteMat, castShadow);
       } else if (plot.theme === 'coconut') {
-        // Two iconic tall Coconut Palm Trees framing Coconut Field (verified in top-down map!)
-        for (const [px, pz] of [
-          [-34.6, 30.4],
-          [-19.6, 30.4],
-        ]) {
+        propSpecs.forEach((p) => {
           const trunk = new THREE.Mesh(trunkGeo, brownMat);
-          trunk.scale.set(0.9, 2.1, 0.9);
-          trunk.position.set(px, plot.elevation + 4.2, pz);
+          trunk.scale.set(0.95, 2.1, 0.95);
+          trunk.position.set(p.x, plot.elevation + 12.0, p.z);
           const crown = new THREE.Group();
-          crown.position.set(px, plot.elevation + 8.4, pz);
+          crown.position.set(p.x, plot.elevation + 24.0, p.z);
           for (let a = 0; a < 5; a++) {
             const frond = new THREE.Mesh(leafGeo, cloverMat);
             const ang = (a * Math.PI * 2) / 5;
-            frond.scale.set(2.4, 0.8, 1.1);
-            frond.position.set(Math.cos(ang) * 1.9, 0, Math.sin(ang) * 1.9);
+            frond.scale.set(2.5, 0.85, 1.15);
+            frond.position.set(Math.cos(ang) * 5.4, 0, Math.sin(ang) * 5.4);
             frond.rotation.y = -ang;
             crown.add(frond);
           }
           this.root.add(trunk, crown);
-        }
+        });
       } else if (plot.theme === 'pepper') {
-        // Giant red & golden Chili Peppers framing Pepper Patch (verified in top-down map!)
-        for (const [px, pz, rotY, isGold] of [
-          [-68.0, 33.4, 0.2, false],
-          [-61.5, 48.8, -0.4, false],
-          [-70.2, 48.2, 0.8, true],
-        ] as [number, number, number, boolean][]) {
+        const rots = [0.2, -0.4, 0.8];
+        propSpecs.forEach((p, idx) => {
+          const isGold = idx === 2;
           const pepper = new THREE.Mesh(chiliGeo, isGold ? yellowMat : redMat);
-          pepper.position.set(px, plot.elevation + 1.0, pz);
-          pepper.rotation.y = rotY;
+          pepper.position.set(p.x, plot.elevation + 3.0, p.z);
+          pepper.rotation.y = rots[idx % rots.length];
           this.root.add(pepper);
-        }
+        });
       }
     }
   }

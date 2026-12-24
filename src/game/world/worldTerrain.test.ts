@@ -15,6 +15,8 @@ import {
   clampToPlayableBounds,
   findNearestInteractiveLandmark,
   getZoneNameAt,
+  isInsideFieldPlot,
+  isInsideFlowerSpawnMask,
   sampleCeilingHeightAt,
   sampleFloorHeightAt,
   sampleFoothillHeight,
@@ -52,7 +54,7 @@ test('all 8 canonical asymmetric mountain zones match WORLD_REFERENCE elevations
   // 15-Bee Dual-Tier West: Rose/Red HQ lower shelf (+16), Robo (+24); Cactus/Pumpkin/Pine upper (+64), Blue Cannon (+69), Polar (+115)
   assert.equal(sampleGroundHeight(-224, -208), 16);
   assert.equal(sampleGroundHeight(-236, -116), 16);
-  assert.equal(sampleGroundHeight(-265, -170), 24);
+  assert.equal(sampleGroundHeight(-265, -154), 24);
   assert.equal(sampleGroundHeight(-96, -439), 64);
   assert.equal(sampleGroundHeight(-96, -514), 64);
   assert.equal(sampleGroundHeight(-232, -517), 64);
@@ -112,7 +114,7 @@ test('all 4 true-3D multi-floor overhangs return distinct floor, ceiling, and ro
   assert.equal(sampleFloorHeightAt(89.6, 230, -849.9), 230);
 });
 
-test('all 23 documented fields remain accounted for (17 regular + 1 Ant + 5 instanced portals)', () => {
+test('all 23 documented fields remain accounted for and all 18 overworld fields sit flush on terraces', () => {
   const regular = ALL_OVERWORLD_FIELDS.filter((f) => f.fieldCategory === 'regular');
   const challenge = ALL_OVERWORLD_FIELDS.filter((f) => f.fieldCategory === 'challenge');
   assert.equal(STARTER_FIELD_PLOTS.length, 5);
@@ -121,6 +123,43 @@ test('all 23 documented fields remain accounted for (17 regular + 1 Ant + 5 inst
   assert.equal(challenge[0].id, 'ant');
   assert.equal(PORTAL_INSTANCED_FIELDS.length, 5);
   assert.equal(regular.length + challenge.length + PORTAL_INSTANCED_FIELDS.length, 23);
+
+  // Every canonical overworld field footprint sits 100% flush on its Stage 2 elevation terrace
+  for (const plot of ALL_OVERWORLD_FIELDS) {
+    const cx = (plot.minX + plot.maxX) * 0.5;
+    const cz = (plot.minZ + plot.maxZ) * 0.5;
+    const samples: [number, number][] = [
+      [cx, cz],
+      [plot.minX + 1, plot.minZ + 1],
+      [plot.maxX - 1, plot.minZ + 1],
+      [plot.minX + 1, plot.maxZ - 1],
+      [plot.maxX - 1, plot.maxZ - 1],
+    ];
+    for (const [sx, sz] of samples) {
+      assert.equal(
+        sampleFloorHeightAt(sx, plot.elevation, sz),
+        plot.elevation,
+        `Field '${plot.id}' corner (${sx}, ${sz}) not flush at Y=${plot.elevation}`,
+      );
+    }
+  }
+
+  // Exact 5.0-stud wooden divider gap between Cactus Field and Pumpkin Patch
+  const cactus = ALL_OVERWORLD_FIELDS.find((f) => f.id === 'cactus')!;
+  const pumpkin = ALL_OVERWORLD_FIELDS.find((f) => f.id === 'pumpkin')!;
+  assert.equal(cactus.minZ - pumpkin.maxZ, 5.0);
+
+  // Stump Field decouples its rectangular FlowerZone trigger from its oval flower spawn mask
+  const stump = ALL_OVERWORLD_FIELDS.find((f) => f.id === 'stump')!;
+  assert.equal(stump.shape, 'rect');
+  assert.equal(stump.flowerMaskShape, 'oval');
+  // Center is inside both rect trigger and oval spawn mask
+  assert.equal(isInsideFieldPlot(stump, 523, -507), true);
+  assert.equal(isInsideFlowerSpawnMask(stump, 523, -507), true);
+  // Rectangular NW corner is inside rectangular FlowerZone trigger, but OUTSIDE oval spawn mask
+  assert.equal(isInsideFieldPlot(stump, 473, -557), true);
+  assert.equal(getZoneNameAt(473, -557, 96), 'Stump Field');
+  assert.equal(isInsideFlowerSpawnMask(stump, 473, -557), false);
 });
 
 test('all 7 progression gates exist in INTERACTIVE_LANDMARKS', () => {

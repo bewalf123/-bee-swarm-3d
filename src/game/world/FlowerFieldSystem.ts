@@ -17,16 +17,14 @@ import {
   type OverworldFieldCatalogEntry,
 } from '../../data/fieldCatalog';
 import {
-  FLOWER_COLOR_DEFS,
   FLOWER_COLORS,
   FLOWER_SIMULATION_CONFIG,
   FLOWER_SIZE_DEFS,
   FLOWER_SIZES,
-  STARTER_FIELD_SIZE_WEIGHTS,
   type FlowerColor,
   type FlowerSize,
-  type FlowerSizeWeights,
 } from '../../data/flowerTypes';
+import { CANONICAL_FLOWER_TILE_SIZE_STUDS } from '../../data/worldReferenceLoader';
 import { WORLD_AABB_COLLIDERS, type AabbCollider } from './worldTerrain';
 
 export interface CircularExclusionZone {
@@ -38,91 +36,94 @@ export interface CircularExclusionZone {
 }
 
 /**
- * Prop footprints (giant dandelion/sunflower/blue-daisy/clover stems and mushroom stalks)
- * matching `WorldEnvironment.ts` so live flower tiles stay clear of blocking prop bases.
+ * Prop footprints (giant dandelion/sunflower/blue-flower/clover stems and mushroom stalks)
+ * at canonical 1:1 Roblox stud coordinates inside each Starter field plot.
+ * Shared directly with `WorldEnvironment.ts` so visual props and tile exclusions stay 1-to-1.
  */
 export const STARTER_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularExclusionZone[]>> = {
+  // Dandelion Field: X[-4..140], Z[-143..-71], Y=0
   dandelion: [
-    { x: 18.5, z: -6.4, radius: 0.45 },
-    { x: 20.2, z: -13.2, radius: 0.42 },
-    { x: 1.6, z: -15.4, radius: 0.4 },
-    { x: 12.5, z: -15.8, radius: 0.42 },
+    { x: 118.0, z: -86.0, radius: 2.2 },
+    { x: 126.0, z: -124.0, radius: 2.0 },
+    { x: 14.0, z: -128.0, radius: 1.9 },
+    { x: 74.0, z: -132.0, radius: 2.0 },
   ],
+  // Sunflower Field: X[-150..-70], Z[-213..-81], Y=0
   sunflower: [
-    { x: -24.8, z: -9.2, radius: 0.45 },
-    { x: -24.4, z: -27.2, radius: 0.45 },
-    { x: -14.2, z: -14.8, radius: 0.42 },
-    { x: -14.4, z: -24.5, radius: 0.42 },
+    { x: -138.0, z: -102.0, radius: 2.2 },
+    { x: -136.0, z: -188.0, radius: 2.2 },
+    { x: -82.0, z: -126.0, radius: 2.0 },
+    { x: -84.0, z: -176.0, radius: 2.0 },
   ],
+  // Mushroom Field: X[-60..68], Z[-262..-170], Y=1
   mushroom: [
-    { x: -5.2, z: -26.8, radius: 1.35 },
-    { x: 6.8, z: -32.2, radius: 1.05 },
-    { x: 1.2, z: -24.4, radius: 0.9 },
+    { x: -38.0, z: -202.0, radius: 4.5 },
+    { x: 42.0, z: -236.0, radius: 3.8 },
+    { x: 6.0, z: -186.0, radius: 3.2 },
   ],
+  // Blue Flower Field: X[168..340], Z[-268..-200], Y=0
   blue_flower: [
-    { x: 29.0, z: -35.8, radius: 0.42 },
-    { x: 42.0, z: -35.5, radius: 0.45 },
-    { x: 52.4, z: -29.0, radius: 0.42 },
+    { x: 196.0, z: -252.0, radius: 2.0 },
+    { x: 256.0, z: -250.0, radius: 2.2 },
+    { x: 314.0, z: -222.0, radius: 2.0 },
   ],
+  // Clover Field: X[214..330], Z[-195..-91], Y=30
   clover: [
-    { x: 47.5, z: -22.2, radius: 0.5 },
-    { x: 35.8, z: -9.2, radius: 0.45 },
+    { x: 304.0, z: -172.0, radius: 2.4 },
+    { x: 238.0, z: -112.0, radius: 2.1 },
   ],
 } as const;
 
 /**
- * Upper-zone prop footprints copied from the authored field landmark placements in
- * WorldEnvironment.ts. These are conservative exclusion radii, not claimed BSS tile data.
+ * Upper-zone prop footprints at canonical 1:1 Roblox stud coordinates inside each field plot.
+ * Shared directly with `WorldEnvironment.ts` so visual props and tile exclusions stay 1-to-1.
  */
 export const UPPER_FIELD_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularExclusionZone[]>> = {
+  // Strawberry Field: X[-115.3..-27.3], Z[-387.2..-283.2], Y=16
   strawberry: [
-    { x: -17.2, z: -55.2, radius: 1.35 },
-    { x: -8.6, z: -54.0, radius: 1.35 },
+    { x: -96.0, z: -366.0, radius: 4.2 },
+    { x: -48.0, z: -362.0, radius: 4.2 },
   ],
+  // Bamboo Field: X[113..269], Z[-393..-321], Y=16
   bamboo: Array.from({ length: 7 }, (_, i) => ({
-    x: 26.8 + i * 3.8,
-    z: -58.0,
-    radius: 0.85,
+    x: 132.0 + i * 20.0,
+    z: -384.0,
+    radius: 2.2,
   })),
+  // Pineapple Patch: X[294..426], Z[-579..-487], Y=64
   pineapple: [
-    { x: 66.4, z: -88.2, radius: 1.35 },
-    { x: 55.6, z: -86.5, radius: 1.15 },
+    { x: 400.0, z: -556.0, radius: 4.5 },
+    { x: 324.0, z: -548.0, radius: 3.8 },
   ],
+  // Cactus Field: X[-162..-30], Z[-475..-403], Y=64
   cactus: [
-    { x: -24.2, z: -62.4, radius: 0.9 },
-    { x: -7.4, z: -69.2, radius: 0.9 },
-    { x: -15.5, z: -62.0, radius: 0.9 },
+    { x: -138.0, z: -422.0, radius: 2.8 },
+    { x: -54.0, z: -454.0, radius: 2.8 },
+    { x: -96.0, z: -420.0, radius: 2.8 },
   ],
+  // Pumpkin Patch: X[-162..-30], Z[-548..-480], Y=64
   pumpkin: [
-    { x: -24.2, z: -83.2, radius: 1.25 },
-    { x: -7.2, z: -83.0, radius: 1.25 },
-    { x: -15.0, z: -75.8, radius: 1.25 },
+    { x: -136.0, z: -528.0, radius: 3.8 },
+    { x: -56.0, z: -526.0, radius: 3.8 },
+    { x: -96.0, z: -498.0, radius: 3.8 },
   ],
+  // Pine Tree Forest: X[-294..-170], Z[-563..-471], Y=64
   pine_tree: [
-    { x: -45.0, z: -88.0, radius: 1.15 },
-    { x: -33.5, z: -88.0, radius: 1.15 },
-    { x: -45.0, z: -72.0, radius: 1.15 },
-    { x: -33.8, z: -72.5, radius: 1.15 },
+    { x: -274.0, z: -544.0, radius: 3.5 },
+    { x: -190.0, z: -544.0, radius: 3.5 },
+    { x: -274.0, z: -490.0, radius: 3.5 },
+    { x: -190.0, z: -490.0, radius: 3.5 },
   ],
+  // Coconut Field: X[-217..-97], Z[85..169], Y=68
   coconut: [
-    { x: -34.6, z: 30.4, radius: 1.2 },
-    { x: -19.6, z: 30.4, radius: 1.2 },
+    { x: -196.0, z: 104.0, radius: 3.4 },
+    { x: -118.0, z: 104.0, radius: 3.4 },
   ],
+  // Pepper Patch: X[-442..-334], Z[143..227], Y=120
   pepper: [
-    { x: -68.0, z: 33.4, radius: 1.15 },
-    { x: -61.5, z: 48.8, radius: 1.15 },
-    { x: -70.2, z: 48.2, radius: 1.15 },
-  ],
-  ant: [
-    { x: 22.0, z: 56.7, radius: 0.85 },
-    { x: 22.0, z: 60.0, radius: 0.85 },
-    { x: 22.0, z: 63.3, radius: 0.85 },
-    { x: 42.0, z: 56.7, radius: 0.85 },
-    { x: 42.0, z: 60.0, radius: 0.85 },
-    { x: 42.0, z: 63.3, radius: 0.85 },
-    { x: 31.9, z: 66.7, radius: 0.85 },
-    { x: 35.2, z: 66.7, radius: 0.85 },
-    { x: 28.6, z: 66.7, radius: 0.85 },
+    { x: -420.0, z: 162.0, radius: 3.4 },
+    { x: -356.0, z: 206.0, radius: 3.4 },
+    { x: -418.0, z: 204.0, radius: 3.4 },
   ],
 } as const;
 
@@ -220,22 +221,54 @@ function hashStringSeed(input: string): number {
   return hash >>> 0;
 }
 
-function pickColorIndex(roll: number, ratios: FlowerColorRatios): 0 | 1 | 2 {
-  if (roll < ratios.white) return FLOWER_COLOR_DEFS.white.index;
-  if (roll < ratios.white + ratios.red) return FLOWER_COLOR_DEFS.red.index;
-  return FLOWER_COLOR_DEFS.blue.index;
-}
+function buildStratifiedIndexPool(
+  totalSlots: number,
+  weights: readonly number[],
+  rng: () => number,
+): Uint8Array {
+  const pool = new Uint8Array(totalSlots);
+  if (totalSlots <= 0) return pool;
 
-function pickSizeIndex(roll: number, weights: FlowerSizeWeights): 0 | 1 | 2 | 3 | 4 {
-  let acc = weights.single;
-  if (roll < acc) return FLOWER_SIZE_DEFS.single.index;
-  acc += weights.double;
-  if (roll < acc) return FLOWER_SIZE_DEFS.double.index;
-  acc += weights.triple;
-  if (roll < acc) return FLOWER_SIZE_DEFS.triple.index;
-  acc += weights.large;
-  if (roll < acc) return FLOWER_SIZE_DEFS.large.index;
-  return FLOWER_SIZE_DEFS.star.index;
+  const counts = new Int32Array(weights.length);
+  const remainders: { index: number; frac: number }[] = [];
+  let assigned = 0;
+
+  for (let i = 0; i < weights.length; i++) {
+    const w = weights[i];
+    if (w <= 0) continue;
+    const exact = w * totalSlots;
+    const base = Math.floor(exact);
+    counts[i] = base;
+    assigned += base;
+    remainders.push({ index: i, frac: exact - base });
+  }
+
+  // Largest-remainder apportionment so sum(counts) === totalSlots and 0-weight buckets stay strictly 0
+  remainders.sort((a, b) => b.frac - a.frac);
+  let remIdx = 0;
+  while (assigned < totalSlots && remainders.length > 0) {
+    counts[remainders[remIdx % remainders.length].index]++;
+    assigned++;
+    remIdx++;
+  }
+
+  let cursor = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const n = counts[i];
+    for (let k = 0; k < n; k++) {
+      pool[cursor++] = i;
+    }
+  }
+
+  // Deterministic Fisher-Yates shuffle using Mulberry32 PRNG
+  for (let i = totalSlots - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  return pool;
 }
 
 function resolveColorRatios(field: OverworldFieldCatalogEntry): FlowerColorRatios {
@@ -260,7 +293,9 @@ function tileOverlapsCollider(
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     const minY = c.minY ?? 0;
-    if (minY > elevation + 1.5 || c.maxY < elevation - 0.1) continue;
+    // Ignore colliders entirely above the tile (ceilings) OR ending flush with / below the field floor
+    // (such as overhang walls supporting Clover Field from King Beetle's Lair below).
+    if (minY > elevation + 1.5 || c.maxY <= elevation + 0.25) continue;
     if (
       tileMinX < c.maxX + pad &&
       tileMaxX > c.minX - pad &&
@@ -336,17 +371,38 @@ export class FlowerFieldSystem {
     exclusions: readonly CircularExclusionZone[],
   ): FlowerFieldInstanceData {
     const g = field.geometry;
-    const cols = field.flowerGrid.cols ?? Math.max(4, Math.round(g.widthWu / 0.67));
-    const rows = field.flowerGrid.rows ?? Math.max(4, Math.round(g.depthWu / 0.67));
+    const tileSizeStuds = field.flowerGrid.tileSizeStuds || CANONICAL_FLOWER_TILE_SIZE_STUDS;
+    const cols = field.flowerGrid.cols ?? Math.max(4, Math.round(g.widthWu / tileSizeStuds));
+    const rows = field.flowerGrid.rows ?? Math.max(4, Math.round(g.depthWu / tileSizeStuds));
     const tileWidthWu = g.widthWu / cols;
     const tileDepthWu = g.depthWu / rows;
     const halfW = tileWidthWu * 0.5;
     const halfD = tileDepthWu * 0.5;
+    const centerX = (g.minX + g.maxX) * 0.5;
+    const centerZ = (g.minZ + g.maxZ) * 0.5;
 
     const ratios = resolveColorRatios(field);
     const sizeWeights =
-      STARTER_FIELD_SIZE_WEIGHTS[field.id] ?? STARTER_FIELD_SIZE_WEIGHTS.dandelion;
+      field.sizeDistribution.verifiedWeights ?? field.sizeDistribution.tunableDefaultWeights;
     const rng = createSeededRng(hashStringSeed(`honeycomb_valley_field_${field.id}_v1`));
+
+    const totalGridSlots = cols * rows;
+    const colorPool = buildStratifiedIndexPool(
+      totalGridSlots,
+      [ratios.white, ratios.red, ratios.blue],
+      rng,
+    );
+    const sizePool = buildStratifiedIndexPool(
+      totalGridSlots,
+      [
+        sizeWeights.single,
+        sizeWeights.double,
+        sizeWeights.triple,
+        sizeWeights.large,
+        sizeWeights.star,
+      ],
+      rng,
+    );
 
     const xs: number[] = [];
     const zs: number[] = [];
@@ -360,29 +416,32 @@ export class FlowerFieldSystem {
       const tileMaxZ = cz + halfD;
 
       for (let c = 0; c < cols; c++) {
+        const gridSlot = r * cols + c;
         const cx = g.minX + (c + 0.5) * tileWidthWu;
         const tileMinX = cx - halfW;
         const tileMaxX = cx + halfW;
-
-        // Always consume RNG values in grid order so excluding a collider tile does not shift neighbors.
-        const colorRoll = rng();
-        const sizeRoll = rng();
 
         const outsideRect =
           tileMinX < g.minX - 1e-6 ||
           tileMaxX > g.maxX + 1e-6 ||
           tileMinZ < g.minZ - 1e-6 ||
           tileMaxZ > g.maxZ + 1e-6;
-        const outsideCircle =
-          g.shape === 'circle' &&
-          Math.hypot(
-            Math.max(0, Math.abs(cx - (g.minX + g.maxX) * 0.5) + halfW),
-            Math.max(0, Math.abs(cz - (g.minZ + g.maxZ) * 0.5) + halfD),
-          ) > (g.radiusWu ?? Math.min(g.widthWu, g.depthWu) * 0.5) + 1e-6;
-        if (outsideRect || outsideCircle) {
+        if (outsideRect) {
           excludedCount++;
           continue;
         }
+
+        // Decoupled oval visual/spawn mask (Stump Field: 563-flower oval inside rectangular FlowerZone)
+        if (g.flowerMaskShape === 'oval') {
+          const rx = g.flowerMaskRadiusX ?? g.widthWu * 0.5;
+          const rz = g.flowerMaskRadiusZ ?? g.depthWu * 0.5;
+          const nx = (cx - centerX) / rx;
+          const nz = (cz - centerZ) / rz;
+          if (nx * nx + nz * nz > 1.0 + 1e-6) {
+            continue;
+          }
+        }
+
         if (
           tileOverlapsCollider(tileMinX, tileMaxX, tileMinZ, tileMaxZ, g.elevationWu, colliders) ||
           tileOverlapsPropExclusion(cx, cz, halfW, halfD, exclusions)
@@ -393,8 +452,8 @@ export class FlowerFieldSystem {
 
         xs.push(cx);
         zs.push(cz);
-        colors.push(pickColorIndex(colorRoll, ratios));
-        sizes.push(pickSizeIndex(sizeRoll, sizeWeights));
+        colors.push(colorPool[gridSlot]);
+        sizes.push(sizePool[gridSlot]);
       }
     }
 
@@ -560,7 +619,7 @@ export class FlowerFieldSystem {
 
     for (let f = 0; f < this.fields.length; f++) {
       const field = this.fields[f];
-      if (worldY !== undefined && Math.abs(worldY - field.elevation) > 2.4) {
+      if (worldY !== undefined && Math.abs(worldY - field.elevation) > 4.5) {
         continue;
       }
       if (

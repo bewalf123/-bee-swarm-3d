@@ -382,15 +382,15 @@ export class GameEngine {
     if (this.gameState !== 'playing') return;
     this.playerCharacter.triggerScooperSwing();
     this.audio.playUiClick(1.22);
-    // Stage 2 narrow field interaction scaled for 1:1 Roblox studs (Stage 3 wires full 4x4 pollen/economy)
+    // Stage 3 calibrated reach/radius for canonical 4x4 stud flower tiles (harvests a ~3-9 tile patch ahead)
     const harvestX =
-      this.playerState.x + Math.sin(this.playerState.facingYaw) * 5.0;
+      this.playerState.x + Math.sin(this.playerState.facingYaw) * 6.0;
     const harvestZ =
-      this.playerState.z + Math.cos(this.playerState.facingYaw) * 5.0;
+      this.playerState.z + Math.cos(this.playerState.facingYaw) * 6.0;
     this.worldEnvironment.harvestFlowersAt(
       harvestX,
       harvestZ,
-      8.0,
+      7.0,
       45,
       this.playerState.y,
     );
