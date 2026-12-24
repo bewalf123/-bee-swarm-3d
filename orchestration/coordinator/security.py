@@ -28,7 +28,7 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "env_secret_assignment",
         re.compile(
             r"(?im)\b(?:OPENAI_API_KEY|GEMINI_API_KEY|GH_TOKEN|GITHUB_TOKEN)\s*=\s*['\"]?"
-            r"(?!<|\$\{|your[_-]|changeme|placeholder|example|REDACTED)[A-Za-z0-9_./+:-]{12,}['\"]?"
+            r"(?!<|\$\{|MY[_-]|your[_-]|changeme|placeholder|example|REDACTED)[A-Za-z0-9_./+:-]{12,}['\"]?"
         ),
     ),
 )
