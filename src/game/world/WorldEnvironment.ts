@@ -24,9 +24,11 @@ import {
 } from './worldTerrain';
 import {
   AnimatedBeeEntry,
+  ProgressionGateVisualEntry,
   buildAllUpperZonesAndGates,
 } from './worldLandmarksUpper';
 import { OVERWORLD_FIELD_CATALOG } from '../../data/fieldCatalog';
+import { canAccessProgressionGate } from './progressionGateAccess';
 import {
   FlowerFieldSystem,
   type FlowerAreaHarvestResult,
@@ -81,6 +83,7 @@ export class WorldEnvironment {
   private readonly unclaimedArrowGroup = new THREE.Group();
   private readonly unclaimedArrows: THREE.Group[] = [];
   private readonly animatedBees: AnimatedBeeEntry[] = [];
+  private readonly gateVisuals: ProgressionGateVisualEntry[] = [];
   private readonly companionBee: CubeBeeRig;
   private readonly bubbles: BubbleParticle[] = [];
   private blackBearGroup: THREE.Group | null = null;
@@ -95,6 +98,7 @@ export class WorldEnvironment {
     maxAnisotropy: number,
     isSoftwareGl: boolean,
     initialClaimedHiveIndex: number | null = null,
+    initialBeeCount: number = 0,
   ) {
     const castShadow = !isSoftwareGl;
     this.claimedHiveIndex = initialClaimedHiveIndex;
@@ -178,6 +182,7 @@ export class WorldEnvironment {
       root: this.root,
       bag: this.bag,
       animatedBees: this.animatedBees,
+      gateVisuals: this.gateVisuals,
       castShadow,
     });
 
@@ -191,6 +196,7 @@ export class WorldEnvironment {
     this.root.add(this.companionBee.group);
 
     this.setClaimedHive(initialClaimedHiveIndex);
+    this.syncProgressionGateVisuals(initialBeeCount);
     scene.add(this.root);
   }
 
@@ -857,26 +863,46 @@ export class WorldEnvironment {
       const repX = Math.max(2, Math.round(w / 9));
       const repY = Math.max(2, Math.round(d / 9));
 
-      if (plot.theme === 'ant') {
+      if (this.flowerFieldSystem.getField(plot.id)) {
+        // Live instanced flower tiles populate this field (full top at elevation + 0.30,
+        // depleted top at elevation + 0.06); place a recessed soil bed (top at elevation + 0.04)
+        // matching the plot's exact shape so depleted tiles stay visible with zero z-fighting.
+        if (plot.shape === 'circle') {
+          const r = plot.radius ?? w * 0.5;
+          const bedGeo = new THREE.CylinderGeometry(r, r, 0.04, 28);
+          const barkRingGeo = new THREE.TorusGeometry(r + 1.8, 2.2, 8, 20);
+          barkRingGeo.rotateX(Math.PI / 2);
+          this.bag.geometries.push(bedGeo, barkRingGeo);
+          const bed = new THREE.Mesh(bedGeo, liveFieldSoilMat);
+          bed.name = `${plot.id}_soil_bed`;
+          bed.position.set(cx, plot.elevation + 0.02, cz);
+          bed.receiveShadow = true;
+          const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
+          barkRing.name = `${plot.id}_bark_ring`;
+          barkRing.position.set(cx, plot.elevation + 1.1, cz);
+          barkRing.scale.set(1, 0.85, 1);
+          this.root.add(bed, barkRing);
+          continue;
+        }
+
+        const bedGeo = new THREE.BoxGeometry(w, 0.04, d);
+        this.bag.geometries.push(bedGeo);
+        const bedMat = plot.theme === 'ant' ? antGreenMat : liveFieldSoilMat;
+        const bed = new THREE.Mesh(bedGeo, bedMat);
+        bed.name = `${plot.id}_soil_bed`;
+        bed.position.set(cx, plot.elevation + 0.02, cz);
+        bed.receiveShadow = true;
+        this.root.add(bed);
+        if (plot.theme === 'ant') continue;
+      } else if (plot.theme === 'ant') {
         const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
         this.bag.geometries.push(bedGeo);
         const bed = new THREE.Mesh(bedGeo, antGreenMat);
+        bed.name = `${plot.id}_soil_bed`;
         bed.position.set(cx, plot.elevation + 0.08, cz);
         bed.receiveShadow = true;
         this.root.add(bed);
         continue;
-      }
-
-      if (this.flowerFieldSystem.getField(plot.id)) {
-        // Stage 2 (Task 2.3): live instanced flower tiles populate this Starter Meadow field
-        // (full top at elevation + 0.30, depleted top at elevation + 0.06); place a recessed
-        // soil bed (top at elevation + 0.04) beneath the tiles with zero z-fighting.
-        const bedGeo = new THREE.BoxGeometry(w, 0.04, d);
-        this.bag.geometries.push(bedGeo);
-        const bed = new THREE.Mesh(bedGeo, liveFieldSoilMat);
-        bed.position.set(cx, plot.elevation + 0.02, cz);
-        bed.receiveShadow = true;
-        this.root.add(bed);
       } else {
         const fieldTex = createFieldGridTexture(
           accentHex,
@@ -900,9 +926,11 @@ export class WorldEnvironment {
           barkRingGeo.rotateX(Math.PI / 2);
           this.bag.geometries.push(bedGeo, barkRingGeo);
           const bed = new THREE.Mesh(bedGeo, bedMat);
+          bed.name = `${plot.id}_soil_bed`;
           bed.position.set(cx, plot.elevation + 0.1, cz);
           bed.receiveShadow = true;
           const barkRing = new THREE.Mesh(barkRingGeo, brownMat);
+          barkRing.name = `${plot.id}_bark_ring`;
           barkRing.position.set(cx, plot.elevation + 1.1, cz);
           barkRing.scale.set(1, 0.85, 1);
           this.root.add(bed, barkRing);
@@ -912,6 +940,7 @@ export class WorldEnvironment {
         const bedGeo = new THREE.BoxGeometry(w, 0.16, d);
         this.bag.geometries.push(bedGeo);
         const bed = new THREE.Mesh(bedGeo, bedMat);
+        bed.name = `${plot.id}_soil_bed`;
         bed.position.set(cx, plot.elevation + 0.08, cz);
         bed.receiveShadow = true;
         this.root.add(bed);
@@ -1787,6 +1816,26 @@ export class WorldEnvironment {
 
   public getFlowerFieldSystem(): FlowerFieldSystem {
     return this.flowerFieldSystem;
+  }
+
+  public syncProgressionGateVisuals(beeCount: number): void {
+    for (let i = 0; i < this.gateVisuals.length; i++) {
+      const entry = this.gateVisuals[i];
+      const unlocked = canAccessProgressionGate(entry.requiredBees, beeCount);
+      entry.barrierMesh.visible = !unlocked;
+    }
+  }
+
+  public getProgressionGateVisualStates(): readonly {
+    readonly id: string;
+    readonly requiredBees: number;
+    readonly barrierVisible: boolean;
+  }[] {
+    return this.gateVisuals.map((entry) => ({
+      id: entry.id,
+      requiredBees: entry.requiredBees,
+      barrierVisible: entry.barrierMesh.visible,
+    }));
   }
 
   public dispose(scene: THREE.Scene): void {

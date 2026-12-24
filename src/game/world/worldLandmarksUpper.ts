@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ProgressionGateId } from '../../data/fieldCatalog';
 import {
   CubeBeeRig,
   CubeBeeVariant,
@@ -18,15 +19,24 @@ export interface AnimatedBeeEntry {
   flapSpeed: number;
 }
 
+export interface ProgressionGateVisualEntry {
+  readonly id: ProgressionGateId;
+  readonly requiredBees: number;
+  readonly barrierMesh: THREE.Mesh;
+}
+
 export interface UpperWorldContext {
   root: THREE.Group;
   bag: ProceduralAssetBag;
   animatedBees: AnimatedBeeEntry[];
+  gateVisuals?: ProgressionGateVisualEntry[];
   castShadow: boolean;
 }
 
 function buildGateArch(
   ctx: UpperWorldContext,
+  gateId: ProgressionGateId,
+  requiredBees: number,
   x: number,
   y: number,
   z: number,
@@ -35,8 +45,9 @@ function buildGateArch(
   beeVariant: CubeBeeVariant | 'ant' | 'bear_30',
   rotY = 0,
 ): void {
-  const { root, bag, animatedBees, castShadow } = ctx;
+  const { root, bag, animatedBees, gateVisuals, castShadow } = ctx;
   const gateGroup = new THREE.Group();
+  gateGroup.name = gateId;
   gateGroup.position.set(x, y, z);
   gateGroup.rotation.y = rotY;
 
@@ -77,8 +88,14 @@ function buildGateArch(
   lintel.position.set(0, 5.8 * scaleW, 0);
   lintel.castShadow = castShadow;
   const barrier = new THREE.Mesh(barrierGeo, barrierMat);
+  barrier.name = `${gateId}_visual_barrier`;
   barrier.position.set(0, 2.4 * scaleW, 0);
   gateGroup.add(leftPillar, rightPillar, lintel, barrier);
+  gateVisuals?.push({
+    id: gateId,
+    requiredBees,
+    barrierMesh: barrier,
+  });
 
   if (beeVariant === 'ant') {
     // Giant blocky Army Ant crowning the 20-Bee Ant Gate
@@ -267,13 +284,13 @@ export function buildAllUpperZonesAndGates(ctx: UpperWorldContext): void {
   // =========================================================================
   // 1. ALL 7 PROGRESSION GATES (calibrated coordinates)
   // =========================================================================
-  buildGateArch(ctx, 15.8, 4.5, -39.2, 0x4b87d6, '5', 'basic', 0);
-  buildGateArch(ctx, 55.8, 9.5, -61.4, 0x5c8ec4, '10', 'brave', 0);
-  buildGateArch(ctx, -23.8, 9.5, -60.6, 0x5c8ec4, '15', 'honey', 0);
-  buildGateArch(ctx, 25.6, 1.0, 24.8, 0x6b533b, '20', 'ant', Math.PI);
-  buildGateArch(ctx, 34.2, 18.5, -64.2, 0x737b84, '25', 'lion', 0);
-  buildGateArch(ctx, 22.6, 18.5, -96.8, 0xdca722, '30', 'bear_30', 0);
-  buildGateArch(ctx, -45.8, 0.0, 18.6, 0x94a3b8, '35', 'windy', Math.PI);
+  buildGateArch(ctx, 'gate_5_bee', 5, 15.8, 4.5, -39.2, 0x4b87d6, '5', 'basic', 0);
+  buildGateArch(ctx, 'gate_10_bee', 10, 55.8, 9.5, -61.4, 0x5c8ec4, '10', 'brave', 0);
+  buildGateArch(ctx, 'gate_15_bee', 15, -23.8, 9.5, -60.6, 0x5c8ec4, '15', 'honey', 0);
+  buildGateArch(ctx, 'gate_20_bee', 20, 25.6, 1.0, 24.8, 0x6b533b, '20', 'ant', Math.PI);
+  buildGateArch(ctx, 'gate_25_bee', 25, 34.2, 18.5, -64.2, 0x737b84, '25', 'lion', 0);
+  buildGateArch(ctx, 'gate_30_bee', 30, 22.6, 18.5, -96.8, 0xdca722, '30', 'bear_30', 0);
+  buildGateArch(ctx, 'gate_35_bee', 35, -45.8, 0.0, 18.6, 0x94a3b8, '35', 'windy', Math.PI);
 
   // =========================================================================
   // 2. 5-BEE TERRACE LANDMARKS (Moon Amulet Cliff, Vicious Claim, Panda Bear)

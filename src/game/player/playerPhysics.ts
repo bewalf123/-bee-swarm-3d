@@ -3,7 +3,11 @@ import {
   clampToPlayableBounds,
   sampleGroundHeight,
 } from '../world/worldTerrain';
-import { PROGRESSION_GATE_BARRIER_COLLIDERS } from '../world/progressionGateAccess';
+import {
+  PROGRESSION_GATE_PERMANENT_COLLIDERS,
+  PROGRESSION_GATE_UNLOCKABLE_BARRIERS,
+  canAccessProgressionGate,
+} from '../world/progressionGateAccess';
 
 export interface PlayerPhysicsState {
   x: number;
@@ -112,18 +116,24 @@ function resolveStaticObstacles(
 ): { x: number; z: number } {
   let rx = x;
   let rz = z;
-  const staticCount = WORLD_AABB_COLLIDERS.length;
-  const totalCount = staticCount + PROGRESSION_GATE_BARRIER_COLLIDERS.length;
+  const worldCount = WORLD_AABB_COLLIDERS.length;
+  const permanentGateCount = PROGRESSION_GATE_PERMANENT_COLLIDERS.length;
+  const barrierCount = PROGRESSION_GATE_UNLOCKABLE_BARRIERS.length;
+  const totalCount = worldCount + permanentGateCount + barrierCount;
 
   for (let i = 0; i < totalCount; i++) {
-    const isGate = i >= staticCount;
-    if (
-      isGate &&
-      beeCount >= PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount].requiredBees
-    ) continue;
-    const box = isGate
-      ? PROGRESSION_GATE_BARRIER_COLLIDERS[i - staticCount]
-      : WORLD_AABB_COLLIDERS[i];
+    let box;
+    if (i < worldCount) {
+      box = WORLD_AABB_COLLIDERS[i];
+    } else if (i < worldCount + permanentGateCount) {
+      // Permanent gate pillars & flanking containment stay solid regardless of bee count
+      box = PROGRESSION_GATE_PERMANENT_COLLIDERS[i - worldCount];
+    } else {
+      const barrier =
+        PROGRESSION_GATE_UNLOCKABLE_BARRIERS[i - worldCount - permanentGateCount];
+      if (canAccessProgressionGate(barrier.requiredBees, beeCount)) continue;
+      box = barrier;
+    }
 
     const minY = box.minY ?? 0;
     if (y >= box.maxY || y + 1.8 <= minY) continue;

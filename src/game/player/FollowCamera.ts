@@ -5,6 +5,11 @@ import {
   WORLD_AABB_COLLIDERS,
   sampleGroundHeight,
 } from '../world/worldTerrain';
+import {
+  PROGRESSION_GATE_PERMANENT_COLLIDERS,
+  PROGRESSION_GATE_UNLOCKABLE_BARRIERS,
+  canAccessProgressionGate,
+} from '../world/progressionGateAccess';
 
 export interface FollowCameraState {
   targetX: number;
@@ -92,6 +97,7 @@ export function resolveCameraCollisionDistance(
   pitch: number,
   desiredDistance: number,
   colliders: readonly AabbCollider[] = WORLD_AABB_COLLIDERS,
+  beeCount: number = 0,
 ): number {
   const safePitch = clampNumber(
     pitch,
@@ -111,10 +117,8 @@ export function resolveCameraCollisionDistance(
 
   let safeDist = clampedDist;
 
-  // 1. Check solid environment structures (Six-Hive Row, Noob Shop, Blue HQ, Gate Pillars)
-  for (let i = 0; i < colliders.length; i++) {
-    const box = colliders[i];
-    if (!box.blocksCamera) continue;
+  const testCollider = (box: AabbCollider) => {
+    if (!box.blocksCamera) return;
     const hitT = raySegmentIntersectsAabb(
       origin.x,
       origin.y,
@@ -132,6 +136,24 @@ export function resolveCameraCollisionDistance(
       if (hitDist < safeDist) {
         safeDist = hitDist;
       }
+    }
+  };
+
+  // 1. Check solid environment structures (Six-Hive Row, Noob Shop, Blue HQ, Ant Walls)
+  for (let i = 0; i < colliders.length; i++) {
+    testCollider(colliders[i]);
+  }
+
+  // 1b. When using default world colliders, also respect permanent gate pillars/flanks
+  //     and currently locked progression gate central barriers.
+  if (colliders === WORLD_AABB_COLLIDERS) {
+    for (let i = 0; i < PROGRESSION_GATE_PERMANENT_COLLIDERS.length; i++) {
+      testCollider(PROGRESSION_GATE_PERMANENT_COLLIDERS[i]);
+    }
+    for (let i = 0; i < PROGRESSION_GATE_UNLOCKABLE_BARRIERS.length; i++) {
+      const barrier = PROGRESSION_GATE_UNLOCKABLE_BARRIERS[i];
+      if (canAccessProgressionGate(barrier.requiredBees, beeCount)) continue;
+      testCollider(barrier);
     }
   }
 
@@ -195,6 +217,7 @@ export function stepFollowCamera(
   playerY: number,
   playerZ: number,
   dt: number,
+  beeCount: number = 0,
 ): void {
   state.targetX = dampValue(
     state.targetX,
@@ -237,6 +260,8 @@ export function stepFollowCamera(
     state.currentYaw,
     state.currentPitch,
     state.desiredDistance,
+    WORLD_AABB_COLLIDERS,
+    beeCount,
   );
 
   // Pull in rapidly before obstacles, ease smoothly back out once clear
