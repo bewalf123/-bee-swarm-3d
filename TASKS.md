@@ -18,3 +18,23 @@ Tasks are ordered by priority. The coordinator must read `AGENT_BRIDGE.md` befor
 - **Evidence:** Inventory, exact commands and outputs, launch/build result, screenshots of the running existing game if possible.
 - **Branch:** Create `agent/T-001-project-import-audit`; do not commit directly to `main`.
 - **Next:** Report blockers if the archives are not accessible. Do not fabricate an import or invent file contents.
+
+## T-002 — Implement safe orchestration dry-run foundation
+- **Status:** IN_REVIEW
+- **Owner authorization:** APPROVED to implement the orchestration foundation; model API calls and autonomous game-code writes are NOT yet authorized by this task.
+- **Goal:** Build a small, testable coordinator package in `orchestration/` that validates task/message envelopes, task state transitions, leases, and run limits in dry-run mode.
+- **Acceptance criteria:**
+  - Inspect the existing project and repository before adding files; do not overwrite existing project code.
+  - Implement strict JSON schemas or equivalent validation for task and agent-message envelopes.
+  - Implement an explicit finite task state machine and expiring task lease/lock.
+  - Implement configurable limits for run duration, handoffs, retries, tool calls, and budget; fail closed when limits are absent or exceeded.
+  - Dry-run mode must not call model APIs, execute agent-provided shell commands, modify game source, or merge/publish.
+  - Add unit tests for valid/invalid envelopes, illegal state transitions, expired/duplicate leases, and limit enforcement.
+  - Document setup and a local dry-run command. Pin dependencies.
+  - Scan for secrets and ensure no credentials are added.
+- **Scope:** Orchestration package and its tests/docs only.
+- **Out of scope:** Calling OpenAI/Gemini APIs, modifying game source/assets, production deployment, automatic merge, release, or granting broad credentials.
+- **Evidence:** PR, test output, dry-run output, changed-file list, security notes.
+- **Branch:** `agent/T-002-orchestration-dry-run`; never push to `main`.
+- **PR:** https://github.com/bewalf123/-bee-swarm-3d/pull/2 (stacked on PR #1 `agent/orchestration-foundation`)
+- **Next:** Awaiting independent review in `CHATGPT_REVIEW.md` and owner approval before any merge or API integration.

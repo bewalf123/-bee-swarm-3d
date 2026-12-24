@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bewalf123/-bee-swarm-3d/orchestration/schemas/task_envelope.schema.json",
+  "title": "TaskEnvelope",
+  "description": "Machine-readable task envelope stored in orchestration/queue/*.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "title",
+    "status",
+    "branch",
+    "created_at",
+    "goal",
+    "acceptance_criteria",
+    "allowed_paths",
+    "out_of_scope",
+    "requires_owner_release_approval",
+    "limits"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^T-[0-9]{3,}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 200
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "IN_PROGRESS",
+        "IN_REVIEW",
+        "CHANGES_REQUESTED",
+        "READY_FOR_OWNER_RELEASE",
+        "BLOCKED",
+        "FAILED",
+        "DONE"
+      ]
+    },
+    "branch": {
+      "type": "string",
+      "pattern": "^agent/[A-Za-z0-9._-]+$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 2000
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 500
+      }
+    },
+    "allowed_paths": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 260
+      }
+    },
+    "out_of_scope": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "requires_owner_release_approval": {
+      "type": "boolean",
+      "const": true
+    },
+    "limits": {
+      "$ref": "./run_limits.schema.json"
+    }
+  }
+}

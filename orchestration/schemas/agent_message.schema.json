@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bewalf123/-bee-swarm-3d/orchestration/schemas/agent_message.schema.json",
+  "title": "AgentMessageEnvelope",
+  "description": "Machine-readable agent-to-agent message envelope stored in orchestration/messages/*.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "message_id",
+    "task_id",
+    "sender",
+    "recipient",
+    "created_at",
+    "message_type",
+    "body",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "message_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^T-[0-9]{3,}$"
+    },
+    "sender": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "gemini_implementer",
+        "gpt_reviewer",
+        "owner"
+      ]
+    },
+    "recipient": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "gemini_implementer",
+        "gpt_reviewer",
+        "owner"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "message_type": {
+      "type": "string",
+      "enum": [
+        "task_assignment",
+        "implementation_report",
+        "review_request",
+        "review_findings",
+        "fix_request",
+        "status_update",
+        "escalation",
+        "owner_approval_request"
+      ]
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}
