@@ -33,7 +33,7 @@
     "Do not merge or release without explicit owner approval.",
     "Never commit credentials or secrets."
   ],
-  "next_action": "Implement T-004 on agent/T-004-upper-mountain-fields-implementation: populate 12 remaining regular overworld fields plus Ant Field using shared flower system, add field prop exclusions/biomes as needed, enforce all seven gate thresholds from save.hive.bees.length, then test, scan and verify desktop/mobile.",
+  "next_action": "Resolve CI findings and complete verification on PR #9: execute the full TypeScript game test suite (the current workflow only runs Python tests plus TypeScript typecheck/build), inspect desktop/mobile field and gate visuals, test gate bypass/traversal, profile full-world flower performance, then obtain independent exact-head review.",
   "not_started_tasks": [
     "T-004",
     "T-005",
