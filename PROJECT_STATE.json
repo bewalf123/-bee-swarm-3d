@@ -2,16 +2,16 @@
   "project_name": "Honeycomb Valley",
   "repository": "bewalf123/-bee-swarm-3d",
   "default_branch": "main",
-  "verified_main_commit": "8f93b9ebb8b381d2f4dceb926e485ad2445487ed",
-  "project_status": "t003_stage2_fields_in_review",
+  "verified_main_commit": "e0b4354788ed010c143d006721a28aa1cfd58dc8",
+  "project_status": "t004_specification_prepared_owner_mapping_approved",
   "autonomy": "autonomous_task_execution_release_requires_owner_approval",
-  "current_task": "T-003",
+  "current_task": "T-004",
   "completed_tasks": [
     "T-001",
-    "T-002"
+    "T-002",
+    "T-003"
   ],
   "unrecovered_task_ids": [
-    "T-004",
     "T-005",
     "T-006",
     "T-007",
@@ -19,8 +19,8 @@
     "T-009"
   ],
   "recovered_original_plans": [
-    "docs/PROJECT_PROGRESS.md (Stages 1-9, Tasks 1.1-9.5; Stage 1 COMPLETED, Stage 2 Tasks 2.1-2.3 IN REVIEW on PR #7, Task 2.4 & Stages 3-9 NOT STARTED)",
-    "orchestration/README.md (Milestones M0-M4; M0 COMPLETED via T-002, M1-M4 NOT STARTED)",
+    "docs/PROJECT_PROGRESS.md (Stages 1-9, Tasks 1.1-9.5; Stage 1 complete; Stage 2 tasks 2.1-2.3 completed by T-003; task 2.4 mapped to T-004 by owner approval; Stages 3-9 not started)",
+    "orchestration/README.md (Milestones M0-M4; M0 completed via T-002, M1-M4 not started)",
     "docs/MAP_ACCURACY_AUDIT.md (4-Phase 3D Map Reconstruction Plan)"
   ],
   "last_verified": "2026-12-24",
@@ -33,7 +33,7 @@
     "Do not merge or release without explicit owner approval.",
     "Never commit credentials or secrets."
   ],
-  "next_action": "Independent review of PR #7 (agent/T-003-stage-2-fields-implementation) at its exact head commit SHA; guarded GitHub Actions workflow merges only after CI and non-author approval pass. Do not deploy, release, or start Task 2.4.",
+  "next_action": "Await explicit owner instruction to begin T-004 implementation. First perform a read-only audit of authoritative bee-count availability and current gate behavior; stop before game-code changes if no authoritative bee-count provider exists. Implement only on a feature branch and use guarded PR workflow.",
   "not_started_tasks": [
     "T-004",
     "T-005",
@@ -43,6 +43,10 @@
     "T-009"
   ],
   "owner_authorized_tasks": [
-    "T-003"
-  ]
+    "T-003",
+    "T-004_mapping_only"
+  ],
+  "task_mapping_notes": {
+    "T-004": "Owner-approved mapping to original Stage 2 task 2.4; mapping authorization is not implementation authorization. See docs/T-004_STAGE_2_4_SPEC.md."
+  }
 }
