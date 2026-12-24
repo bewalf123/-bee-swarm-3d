@@ -686,9 +686,13 @@ export class GameEngine {
         this.checklist.inspectedFiveBeeGate = true;
       }
       this.audio.playUiClick(0.95);
+      const currentBeeCount = save.hive.bees.length;
+      const unlocked = currentBeeCount >= req;
       notice = {
-        title: landmark.title,
-        body: `Requires ${req} Bees in your Hive (Current: ${save.hive.bees.length}/${req}). You can preview the mountain terraces freely during Stage 1 exploration!`,
+        title: unlocked ? `${landmark.title} — Unlocked` : `${landmark.title} — Locked`,
+        body: unlocked
+          ? `You have ${currentBeeCount} Bees. This gate is unlocked; you may pass.`
+          : `Requires ${req} Bees in your Hive. Current: ${currentBeeCount}/${req}. Add ${req - currentBeeCount} more Bee(s) to unlock this passage.`,
       };
     }
 
@@ -1033,6 +1037,7 @@ export class GameEngine {
           dt,
           spawn.x,
           spawn.z,
+          this.saveManager.getState().hive.bees.length,
         );
 
         const stepSound = this.playerCharacter.sync(
