@@ -50,6 +50,16 @@ jobs:
         if: hashFiles('package.json') != ''
         run: npm install --no-package-lock --legacy-peer-deps
 
+      - name: Run game unit tests
+        if: hashFiles('package.json') != '' && hashFiles('src/**/*.test.ts') != ''
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.['test:game'] ? 0 : 1)"; then
+            npm run test:game
+          else
+            echo "Game test files exist but no test:game script is defined."
+            exit 1
+          fi
+
       - name: TypeScript validation
         if: hashFiles('package.json') != ''
         run: |
