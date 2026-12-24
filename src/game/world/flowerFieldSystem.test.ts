@@ -8,7 +8,7 @@ import {
   FLOWER_SIZES,
   MATCHING_COLOR_POLLEN_BONUS,
 } from '../../data/flowerTypes.ts';
-import { STARTER_MEADOW_FIELD_CATALOG } from '../../data/fieldCatalog.ts';
+import { OVERWORLD_FIELD_CATALOG, STARTER_MEADOW_FIELD_CATALOG } from '../../data/fieldCatalog.ts';
 import { WORLD_AABB_COLLIDERS } from './worldTerrain.ts';
 import {
   FlowerFieldSystem,
@@ -248,5 +248,58 @@ test('all 5 Starter Meadow fields support isolated interactive depletion and ful
     assert.equal(statsAfterRegrow.regeneratingCount, 0);
     assert.equal(statsAfterRegrow.depletedCount, 0);
     assert.equal(statsAfterRegrow.averageFillRatio, 1);
+  }
+});
+
+
+test('all 18 continuous overworld fields populate with the shared deterministic flower system', () => {
+  const system = new FlowerFieldSystem({
+    fields: OVERWORLD_FIELD_CATALOG,
+  });
+  assert.equal(system.getFields().length, 18);
+  for (const catalogField of OVERWORLD_FIELD_CATALOG) {
+    const field = system.getField(catalogField.id);
+    assert.ok(field, `missing live field ${catalogField.id}`);
+    assert.ok(field.count > 0, `${catalogField.id} should contain live flower tiles`);
+    for (let i = 0; i < field.count; i++) {
+      const x = field.worldX[i];
+      const z = field.worldZ[i];
+      assert.ok(x >= field.minX && x <= field.maxX, `${field.fieldId} tile outside X bounds`);
+      assert.ok(z >= field.minZ && z <= field.maxZ, `${field.fieldId} tile outside Z bounds`);
+    }
+  }
+});
+
+test('Stump Field flower tile corners stay inside its circular plot boundary', () => {
+  const system = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
+  const field = system.getField('stump')!;
+  const catalog = OVERWORLD_FIELD_CATALOG.find((item) => item.id === 'stump')!;
+  const radius = catalog.geometry.radiusWu!;
+  const cx = (field.minX + field.maxX) * 0.5;
+  const cz = (field.minZ + field.maxZ) * 0.5;
+  const halfW = field.tileWidthWu * 0.5;
+  const halfD = field.tileDepthWu * 0.5;
+  for (let i = 0; i < field.count; i++) {
+    const farthestCorner = Math.hypot(
+      Math.abs(field.worldX[i] - cx) + halfW,
+      Math.abs(field.worldZ[i] - cz) + halfD,
+    );
+    assert.ok(farthestCorner <= radius + 1e-5, `Stump tile ${i} crosses circular boundary`);
+  }
+});
+
+test('upper and Ant fields support deterministic depletion and regrowth', () => {
+  const a = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG, regrowthDelaySeconds: 1 });
+  const b = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG, regrowthDelaySeconds: 1 });
+  for (const id of ['spider', 'pineapple', 'mountain_top', 'coconut', 'pepper', 'ant']) {
+    const fieldA = a.getField(id)!;
+    const fieldB = b.getField(id)!;
+    assert.deepEqual(Array.from(fieldA.worldX), Array.from(fieldB.worldX));
+    assert.deepEqual(Array.from(fieldA.colorIndex), Array.from(fieldB.colorIndex));
+    const harvested = a.harvestTile(id, 0, 100000);
+    assert.ok(harvested, `${id} tile should be harvestable`);
+    assert.ok(harvested.depleted, `${id} tile should deplete`);
+    a.step(1.1);
+    assert.equal(fieldA.currentPollen[0], fieldA.maxPollen[0]);
   }
 });

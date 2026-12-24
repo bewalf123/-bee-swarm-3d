@@ -26,6 +26,7 @@ import {
   AnimatedBeeEntry,
   buildAllUpperZonesAndGates,
 } from './worldLandmarksUpper';
+import { OVERWORLD_FIELD_CATALOG } from '../../data/fieldCatalog';
 import {
   FlowerFieldSystem,
   type FlowerAreaHarvestResult,
@@ -158,7 +159,7 @@ export class WorldEnvironment {
     this.buildSixHiveRow(castShadow);
 
     // 7. All 18 calibrated overworld flower fields (17 regular + enclosed Ant Field) & oversized props
-    this.flowerFieldSystem = new FlowerFieldSystem();
+    this.flowerFieldSystem = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
     this.buildAllOverworldFields(maxAnisotropy, castShadow);
     this.flowerFieldRenderer = new FlowerFieldRenderer(
       scene,

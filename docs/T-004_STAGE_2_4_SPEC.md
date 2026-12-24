@@ -1,6 +1,6 @@
 # T-004 — Stage 2.4: Mid & Upper Mountain Fields, Gates and Biomes
 
-**Status:** SPECIFICATION PREPARED — owner approved the T-004 → original Stage 2 task 2.4 mapping on 2026-12-24. This approval establishes the mapping; implementation must wait for a separate explicit start instruction.
+**Status:** IN PROGRESS — owner explicitly authorized implementation on 2026-12-24. The saved hive bee array is the available current-count source.
 **Roadmap source:** `docs/PROJECT_PROGRESS.md`, Stage 2, original task 2.4: “Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes.”
 **Predecessor:** T-003, merged to `main` by PR #7 at `e0b4354788ed010c143d006721a28aa1cfd58dc8`.
 

@@ -54,13 +54,14 @@ For the full forensic audit of what was recovered vs. what could not be recovere
 - **Evidence reported by the implementation PR:** 39/39 TS tests, 46/46 Python orchestration tests, lint/build/secret scan passed, 3,406 interactive Starter flowers across 15 draw calls, desktop/mobile browser checks and harvest/regrowth verification.
 
 ## T-004 — Stage 2.4: Mid & Upper Mountain Fields, Gates and Biomes
-- **Status:** SPECIFICATION PREPARED — owner approved the mapping T-004 → original Stage 2 task 2.4 on 2026-12-24. This mapping is newly approved; the historical T-004 specification was not recovered. Implementation has not been authorized by this mapping alone.
+- **Status:** IN_PROGRESS — owner explicitly authorized implementation on 2026-12-24; dependency audit confirms saved `hive.bees` array and HUD `beeCount` are available as the current bee-count source. All seven gate thresholds now have physical collision pieces derived from the calibrated arch geometry; final traversal/bypass verification remains pending.
 - **Original roadmap task:** “Mid & upper mountain fields, field gates, bee-count unlock checks & field-specific biomes.”
 - **Full specification:** [`docs/T-004_STAGE_2_4_SPEC.md`](docs/T-004_STAGE_2_4_SPEC.md).
 - **Scope:** Populate the 12 remaining regular overworld fields plus enclosed Ant Field using the shared T-003 flower system; complete source-grounded field biomes; audit all seven gates and implement bee-count checks only if an authoritative bee-count source already exists.
 - **Critical dependency:** If the game has no authoritative bee-count provider, implementation must stop and request owner direction. Do not invent a bee inventory or modify Stage 6 systems.
-- **Implementation branch:** Not created; this branch contains specification/tracker changes only.
-- **Next step:** Await explicit owner instruction to begin implementation.
+- **Implementation branch:** `agent/T-004-upper-mountain-fields-implementation` (created from latest `main`).
+- **Dependency audit:** `SaveData.hive.bees` is persisted in `saveSchema.ts`; hive claiming seeds the starter Basic Bee; `EngineHudSnapshot.beeCount` reads `save.hive.bees.length`. Current gate interaction only displays the count, and collision definitions do not yet enforce all seven thresholds.
+- **Next step:** Resolve CI findings, execute the complete game test suite, verify all upper-field visuals and gate traversal on desktop/mobile, profile full-world performance, then request independent review.
 
 ## T-005 through T-009 — Unrecovered Task Specifications
 - **Status:** BLOCKED — original specifications not found; do not invent or start them.

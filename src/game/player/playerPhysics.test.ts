@@ -9,6 +9,7 @@ import {
   stepPlayerPhysics,
 } from './playerPhysics';
 import { HIVE_PAD_Z, sampleGroundHeight } from '../world/worldTerrain';
+import { PROGRESSION_GATE_CATALOG } from '../../data/fieldCatalog';
 
 test('camera-relative wish vector maps WASD cleanly and normalizes diagonals', () => {
   const forward = computeCameraRelativeWishDir(1, 0, 0);
@@ -82,6 +83,9 @@ test('player walks smoothly up the sole bright yellow 0->5 ramp from y=0 to y=4.
         respawnPressed: false,
       },
       1 / 60,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+      5,
     );
   }
 
@@ -109,6 +113,9 @@ test('player walks smoothly up East-climbing Leg 2 of the L-shaped 15->25 stone 
         respawnPressed: false,
       },
       1 / 60,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.x,
+      PLAYER_PHYSICS_CONFIG.defaultSpawn.z,
+      25,
     );
   }
 
@@ -200,4 +207,38 @@ test('respawn resets player to calibrated spawn (0,0,0) and clears velocity', ()
   respawnPlayer(state, 2, 1);
   assert.equal(state.x, 2);
   assert.equal(state.z, 1);
+});
+
+
+test('locked progression gates block passage and the required bee count opens them', () => {
+  for (const gate of PROGRESSION_GATE_CATALOG) {
+    const startZ = gate.z + 3.0;
+    const makeState = () => createInitialPlayerState(gate.x, startZ);
+    const input = {
+      forward: 1,
+      right: 0,
+      cameraYaw: 0,
+      jumpPressed: false,
+      jumpHeld: false,
+      respawnPressed: false,
+    };
+
+    const locked = makeState();
+    for (let i = 0; i < 120; i++) {
+      stepPlayerPhysics(locked, input, 1 / 60, 0, 0, gate.requiredBees - 1);
+    }
+    assert.ok(
+      locked.z >= gate.z + 0.42 + PLAYER_PHYSICS_CONFIG.radius - 0.18,
+      `${gate.id} should block a player below ${gate.requiredBees} bees (z=${locked.z})`,
+    );
+
+    const unlocked = makeState();
+    for (let i = 0; i < 120; i++) {
+      stepPlayerPhysics(unlocked, input, 1 / 60, 0, 0, gate.requiredBees);
+    }
+    assert.ok(
+      unlocked.z < gate.z - 1.0,
+      `${gate.id} should allow passage at ${gate.requiredBees} bees (z=${unlocked.z})`,
+    );
+  }
 });

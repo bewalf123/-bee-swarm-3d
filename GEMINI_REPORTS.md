@@ -183,3 +183,24 @@ Append dated, factual progress reports here. Never claim work or tests that were
   - Task `2.4` and Stage 3+ remain unstarted and out of scope.
 - **Exact next action:** Request independent review of PR #7's exact head commit SHA and allow the guarded GitHub Actions workflow to merge only after all checks and non-author approval pass. Do not deploy, release, or start Task `2.4`.
 
+
+
+## T-004 — Stage 2.4 Implementation Started (2026-12-24)
+
+- **Status:** IN_PROGRESS on `agent/T-004-upper-mountain-fields-implementation`; owner explicitly authorized implementation.
+- **Dependency audit:** `SaveData.hive.bees` is persisted in `src/game/save/saveSchema.ts`; hive claiming seeds the starter Basic Bee in `GameEngine.ts`; HUD `beeCount` is derived from `save.hive.bees.length`. This is the existing saved collection count used for access decisions.
+- **Gate baseline:** all seven gate landmarks and thresholds already exist in `worldTerrain.ts`; prior code only displayed the requirement in the interaction notice. Physical barrier colliders were absent for six gates; a calibrated barrier policy has now been added for all seven.
+- **Implementation changes so far:**
+  - `WorldEnvironment` now constructs the shared flower system with all 18 continuous-overworld field catalog entries (17 regular + enclosed Ant Field), while preserving the system's Starter-only default for existing callers/tests.
+  - Flower generation now constrains every tile corner to the Stump Field circular radius.
+  - Added conservative, code-coordinate-derived exclusion zones around existing upper-field props and Ant Field walls.
+  - Added a shared gate access policy and seven barrier collider definitions sourced from the existing gate catalog; player physics receives the saved bee count and blocks locked barriers.
+  - Gate inspection notice now reports locked/unlocked status and the current bee-count requirement.
+- **Tests added/updated:** full 18-field population/bounds checks, Stump circular-boundary checks, upper/Ant field deterministic harvest/regrowth checks, gate threshold boundary checks, and locked/unlocked traversal checks. These are authored but not yet run in CI.
+- **Not yet verified:** lint, build, complete test suite, secret scan, browser screenshots, field visual inspection, gate bypass/collision traversal and full-world performance. No success is claimed until CI/browser verification completes.
+- **Next:** open PR for CI and independent review; resolve all failing checks before merge. No deployment or release.
+
+
+- **CI correction (2026-12-24):** The first PR #9 check run failed TypeScript validation because the new harvest/regrowth test did not narrow a nullable harvest result. Added an explicit non-null assertion; the corrected head is `683cb5d21a54718a2db9d2bbd5529917e812c756`. A fresh workflow run was queued for that head at the time of this report. Earlier cancelled/older runs are not evidence of success.
+- **CI coverage limitation:** The repository's current guarded workflow runs Python orchestration tests, secret scan, `npm run lint` (TypeScript typecheck), and `npm run build`; it does not execute the TypeScript `.test.ts` game tests. Full game tests therefore still require a dedicated test command/run before merge.
+- **Gate collision refinement:** Each of the seven gates now has a center barrier plus two pillar collision pieces (21 pieces total) to close gaps around the barrier plane. Exact map-level alternate-route/bypass validation remains unverified pending browser playtesting.
