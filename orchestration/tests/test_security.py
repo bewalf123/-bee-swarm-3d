@@ -56,6 +56,17 @@ class TestSecurityGuards(unittest.TestCase):
         self.assertNotIn(fake_gh, redacted)
         self.assertIn("[REDACTED_SECRET]", redacted)
 
+
+    def test_environment_variable_placeholder_is_not_a_secret(self) -> None:
+        # The imported example config deliberately uses a clearly marked placeholder.
+        placeholder = 'GEMINI_API_KEY="MY_GEMINI_API_KEY"\\n'
+        self.assertEqual(detect_secrets_in_text(placeholder), [])
+
+        fake_key = "AIza" + ("A" * 35)
+        actual_assignment = f'GEMINI_API_KEY="{fake_key}"\\n'
+        findings = detect_secrets_in_text(actual_assignment, source=".env.example")
+        self.assertTrue(any(f.rule == "google_api_key" for f in findings))
+
     def test_scan_directory_for_secrets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
