@@ -26,13 +26,17 @@ test('invalid bee counts fail closed', () => {
 });
 
 test('seven physical barrier colliders derive from calibrated gate catalog entries', () => {
-  assert.equal(PROGRESSION_GATE_BARRIER_COLLIDERS.length, 7);
+  assert.equal(PROGRESSION_GATE_BARRIER_COLLIDERS.length, 21);
   for (const gate of PROGRESSION_GATE_CATALOG) {
-    const collider = PROGRESSION_GATE_BARRIER_COLLIDERS.find((item) => item.id === `${gate.id}_barrier`);
-    assert.ok(collider, `missing barrier for ${gate.id}`);
-    assert.equal(collider.requiredBees, gate.requiredBees);
-    assert.ok(collider.minX < gate.x && collider.maxX > gate.x);
-    assert.ok(collider.minZ < gate.z && collider.maxZ > gate.z);
-    assert.equal(collider.minY, gate.y);
+    const pieces = PROGRESSION_GATE_BARRIER_COLLIDERS.filter((item) => item.id.startsWith(gate.id));
+    assert.equal(pieces.length, 3, `expected two pillars and a center barrier for ${gate.id}`);
+    for (const collider of pieces) {
+      assert.equal(collider.requiredBees, gate.requiredBees);
+      assert.ok(collider.minZ < gate.z && collider.maxZ > gate.z);
+      assert.equal(collider.minY, gate.y);
+    }
+    const barrier = pieces.find((item) => item.id === `${gate.id}_barrier`);
+    assert.ok(barrier, `missing center barrier for ${gate.id}`);
+    assert.ok(barrier.minX < gate.x && barrier.maxX > gate.x);
   }
 });
