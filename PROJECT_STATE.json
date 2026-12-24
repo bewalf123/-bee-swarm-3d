@@ -2,10 +2,10 @@
   "project_name": "Honeycomb Valley",
   "repository": "bewalf123/-bee-swarm-3d",
   "default_branch": "main",
-  "verified_main_commit": "1cc41f5",
-  "project_status": "t001_and_t002_merged_roadmap_recovery_in_review",
+  "verified_main_commit": "1cc41f5aa043cbebbb28f21ebf1382cb7f4cbd02",
+  "project_status": "t003_specification_ready_pending_review",
   "autonomy": "autonomous_task_execution_release_requires_owner_approval",
-  "current_task": "roadmap_recovery",
+  "current_task": "T-003",
   "completed_tasks": [
     "T-001",
     "T-002"
@@ -34,5 +34,16 @@
     "Do not merge or release without explicit owner approval.",
     "Never commit credentials or secrets."
   ],
-  "next_action": "Await owner confirmation of original T-003..T-009 definitions (not present in repo/archives) or mapping from recovered docs/PROJECT_PROGRESS.md Stages 2-9 and/or orchestration/README.md Milestones M1-M4. Do not start T-003 or modify game code."
+  "next_action": "Merge the T-003 specification after independent review; then execute original tasks 2.1-2.3 on an isolated implementation branch using guarded CI and independent review.",
+  "not_started_tasks": [
+    "T-004",
+    "T-005",
+    "T-006",
+    "T-007",
+    "T-008",
+    "T-009"
+  ],
+  "owner_authorized_tasks": [
+    "T-003"
+  ]
 }
