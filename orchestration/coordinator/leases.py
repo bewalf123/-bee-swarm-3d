@@ -8,7 +8,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Any, Callable, Iterator
 
 try:
     import fcntl
@@ -146,7 +146,7 @@ class InMemoryLeaseManager:
 
 
 class FileLeaseManager:
-    """Atomic filesystem-backed expiring lease manager failing closed on corruption or contention."""
+    """Atomic filesystem-backed expiring lease manager failing closed without OS locking."""
 
     def __init__(
         self,
@@ -154,9 +154,24 @@ class FileLeaseManager:
         *,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
+        self._require_locking_support()
         self.lease_dir = lease_dir.resolve()
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self.reclaimed_expired_count = 0
+
+    @staticmethod
+    def _require_locking_support() -> Any:
+        if (
+            fcntl is None
+            or not hasattr(fcntl, "flock")
+            or not hasattr(fcntl, "LOCK_EX")
+            or not hasattr(fcntl, "LOCK_UN")
+        ):
+            raise LeaseError(
+                "FileLeaseManager requires POSIX fcntl.flock inter-process locking, which is "
+                "unavailable on this platform; failing closed instead of running unlocked."
+            )
+        return fcntl
 
     def _lease_path(self, task_id: str) -> Path:
         if not isinstance(task_id, str) or not TASK_ID_RE.match(task_id):
@@ -195,17 +210,24 @@ class FileLeaseManager:
 
     @contextmanager
     def _task_lock(self, task_id: str) -> Iterator[None]:
+        lock_mod = self._require_locking_support()
         self.lease_dir.mkdir(parents=True, exist_ok=True)
         lock_path = self.lease_dir / f".{task_id}.lock"
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        locked = False
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                lock_mod.flock(fd, lock_mod.LOCK_EX)
+                locked = True
+            except OSError as exc:
+                raise LeaseError(
+                    f"Failed to acquire OS inter-process lock for {task_id}; failing closed: {exc}"
+                ) from exc
             yield
         finally:
             try:
-                if fcntl is not None:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                if locked:
+                    lock_mod.flock(fd, lock_mod.LOCK_UN)
             finally:
                 os.close(fd)
 

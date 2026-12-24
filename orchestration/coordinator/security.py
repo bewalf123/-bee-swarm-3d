@@ -50,6 +50,29 @@ class SecretFinding:
     redacted_excerpt: str
 
 
+@dataclass(frozen=True)
+class SkippedFile:
+    """Represents a file that could not be scanned, causing the scan to be incomplete."""
+
+    source: str
+    reason: str
+    size_bytes: int | None = None
+
+
+@dataclass(frozen=True)
+class SecretScanReport:
+    """Structured result of a directory secret scan; ok is True only when complete and clean."""
+
+    findings: tuple[SecretFinding, ...]
+    scanned_files: int
+    skipped_files: tuple[SkippedFile, ...]
+    complete: bool
+
+    @property
+    def ok(self) -> bool:
+        return self.complete and len(self.findings) == 0
+
+
 def redact_secrets(text: str) -> str:
     """Replace any detected secret patterns in text with a safe redaction marker."""
     redacted = text
@@ -58,35 +81,138 @@ def redact_secrets(text: str) -> str:
     return redacted
 
 
+def _scan_line_segment(
+    segment: str,
+    *,
+    source: str,
+    line_number: int,
+    seen_rules: set[str],
+    findings: list[SecretFinding],
+) -> None:
+    for rule_name, pattern in _SECRET_PATTERNS:
+        if rule_name in seen_rules:
+            continue
+        match = pattern.search(segment)
+        if match:
+            seen_rules.add(rule_name)
+            start = max(0, match.start() - 32)
+            end = min(len(segment), match.end() + 32)
+            excerpt = redact_secrets(segment[start:end]).strip()
+            if len(excerpt) > 120:
+                excerpt = excerpt[:117] + "..."
+            findings.append(
+                SecretFinding(
+                    source=source,
+                    line_number=line_number,
+                    rule=rule_name,
+                    redacted_excerpt=excerpt,
+                )
+            )
+
+
 def detect_secrets_in_text(text: str, *, source: str = "<memory>") -> list[SecretFinding]:
     """Scan text line-by-line for raw secrets and return redacted findings."""
     findings: list[SecretFinding] = []
     for line_idx, line in enumerate(text.splitlines(), start=1):
-        for rule_name, pattern in _SECRET_PATTERNS:
-            if pattern.search(line):
-                excerpt = redact_secrets(line).strip()
-                if len(excerpt) > 120:
-                    excerpt = excerpt[:117] + "..."
-                findings.append(
-                    SecretFinding(
-                        source=source,
-                        line_number=line_idx,
-                        rule=rule_name,
-                        redacted_excerpt=excerpt,
-                    )
-                )
+        seen_rules: set[str] = set()
+        _scan_line_segment(
+            line,
+            source=source,
+            line_number=line_idx,
+            seen_rules=seen_rules,
+            findings=findings,
+        )
     return findings
+
+
+def _scan_text_file_chunked(
+    file_path: Path,
+    *,
+    rel_path: str,
+    chunk_bytes: int = 65_536,
+    overlap_chars: int = 256,
+) -> tuple[bool, list[SecretFinding]]:
+    """Stream-scan a file in bounded chunks. Returns (is_text, findings)."""
+    import codecs
+
+    findings: list[SecretFinding] = []
+    with file_path.open("rb") as handle:
+        header = handle.read(min(8192, chunk_bytes))
+        if b"\x00" in header:
+            return False, findings
+        handle.seek(0)
+
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        line_number = 1
+        carry = ""
+        current_line_seen_rules: set[str] = set()
+
+        while True:
+            raw_chunk = handle.read(chunk_bytes)
+            if not raw_chunk:
+                break
+            text_chunk = decoder.decode(raw_chunk, final=False)
+            buf = carry + text_chunk
+            lines = buf.split("\n")
+
+            for complete_line in lines[:-1]:
+                _scan_line_segment(
+                    complete_line,
+                    source=rel_path,
+                    line_number=line_number,
+                    seen_rules=current_line_seen_rules,
+                    findings=findings,
+                )
+                line_number += 1
+                current_line_seen_rules = set()
+
+            tail = lines[-1]
+            if len(tail) > chunk_bytes:
+                _scan_line_segment(
+                    tail,
+                    source=rel_path,
+                    line_number=line_number,
+                    seen_rules=current_line_seen_rules,
+                    findings=findings,
+                )
+                carry = tail[-overlap_chars:]
+            else:
+                carry = tail
+
+        final_text = carry + decoder.decode(b"", final=True)
+        if final_text:
+            for last_line in final_text.split("\n"):
+                _scan_line_segment(
+                    last_line,
+                    source=rel_path,
+                    line_number=line_number,
+                    seen_rules=current_line_seen_rules,
+                    findings=findings,
+                )
+                line_number += 1
+                current_line_seen_rules = set()
+
+    return True, findings
 
 
 def scan_directory_for_secrets(
     root: Path,
     *,
     skip_dirs: frozenset[str] = _DEFAULT_SKIP_DIRS,
-    max_file_bytes: int = 1_048_576,
-) -> list[SecretFinding]:
-    """Scan UTF-8 text files under root for accidental credentials."""
+    max_file_bytes: int = 50 * 1024 * 1024,
+    chunk_bytes: int = 65_536,
+) -> SecretScanReport:
+    """Scan UTF-8 text files under root in bounded chunks, never silently skipping files.
+
+    Text files larger than 1 MB (up to max_file_bytes, default 50 MiB) are scanned in
+    bounded 64 KB chunks so memory stays small without missing secrets. Any file that
+    exceeds max_file_bytes or cannot be read is recorded in skipped_files and marks the
+    report incomplete (complete=False, ok=False).
+    """
     resolved_root = root.resolve()
     findings: list[SecretFinding] = []
+    skipped_files: list[SkippedFile] = []
+    scanned_files = 0
 
     for dirpath, dirnames, filenames in os.walk(resolved_root):
         dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
@@ -94,19 +220,47 @@ def scan_directory_for_secrets(
             file_path = Path(dirpath) / filename
             if file_path.is_symlink():
                 continue
-            try:
-                if file_path.stat().st_size > max_file_bytes:
-                    continue
-                raw = file_path.read_bytes()
-            except OSError:
-                continue
-            if b"\x00" in raw:
-                continue  # Binary file
-            text = raw.decode("utf-8", errors="replace")
             rel_path = file_path.relative_to(resolved_root).as_posix()
-            findings.extend(detect_secrets_in_text(text, source=rel_path))
+            try:
+                size = file_path.stat().st_size
+            except OSError as exc:
+                skipped_files.append(
+                    SkippedFile(source=rel_path, reason=f"stat_failed: {exc}", size_bytes=None)
+                )
+                continue
 
-    return findings
+            if size > max_file_bytes:
+                skipped_files.append(
+                    SkippedFile(
+                        source=rel_path,
+                        reason=f"exceeds_max_file_bytes ({size} > {max_file_bytes})",
+                        size_bytes=size,
+                    )
+                )
+                continue
+
+            try:
+                is_text, file_findings = _scan_text_file_chunked(
+                    file_path,
+                    rel_path=rel_path,
+                    chunk_bytes=chunk_bytes,
+                )
+            except OSError as exc:
+                skipped_files.append(
+                    SkippedFile(source=rel_path, reason=f"read_failed: {exc}", size_bytes=size)
+                )
+                continue
+
+            if is_text:
+                scanned_files += 1
+                findings.extend(file_findings)
+
+    return SecretScanReport(
+        findings=tuple(findings),
+        scanned_files=scanned_files,
+        skipped_files=tuple(skipped_files),
+        complete=len(skipped_files) == 0,
+    )
 
 
 def assert_safe_feature_branch(branch: str) -> str:

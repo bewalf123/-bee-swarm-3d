@@ -16,7 +16,6 @@
     "acceptance_criteria",
     "allowed_paths",
     "out_of_scope",
-    "owner_authorized",
     "requires_owner_release_approval",
     "limits"
   ],
@@ -85,9 +84,6 @@
         "minLength": 1,
         "maxLength": 500
       }
-    },
-    "owner_authorized": {
-      "type": "boolean"
     },
     "requires_owner_release_approval": {
       "type": "boolean",

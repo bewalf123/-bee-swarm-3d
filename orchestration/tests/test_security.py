@@ -60,14 +60,75 @@ class TestSecurityGuards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "clean.txt").write_text("OPENAI_API_KEY=<set-in-env>\n", encoding="utf-8")
-            self.assertEqual(scan_directory_for_secrets(root), [])
+            clean_report = scan_directory_for_secrets(root)
+            self.assertTrue(clean_report.ok)
+            self.assertTrue(clean_report.complete)
+            self.assertEqual(clean_report.findings, ())
+            self.assertEqual(clean_report.skipped_files, ())
 
             fake_key = "sk-" + ("ZzYyXx99" * 4)
             (root / "leak.txt").write_text(f"token={fake_key}\n", encoding="utf-8")
-            findings = scan_directory_for_secrets(root)
-            self.assertEqual(len(findings), 1)
-            self.assertEqual(findings[0].source, "leak.txt")
-            self.assertNotIn(fake_key, findings[0].redacted_excerpt)
+            leak_report = scan_directory_for_secrets(root)
+            self.assertFalse(leak_report.ok)
+            self.assertTrue(leak_report.complete)
+            self.assertEqual(len(leak_report.findings), 1)
+            self.assertEqual(leak_report.findings[0].source, "leak.txt")
+            self.assertNotIn(fake_key, leak_report.findings[0].redacted_excerpt)
+
+    def test_oversized_file_over_1mb_with_synthetic_secret_is_detected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_openai = "sk-" + "proj-" + ("LmNoPq42" * 4)
+            # Construct a >1.2 MB multi-line text file with the synthetic secret near EOF.
+            padding_line = ("a" * 1023) + "\n"
+            oversized = root / "oversized_log.txt"
+            with oversized.open("w", encoding="utf-8") as fh:
+                for _ in range(1200):
+                    fh.write(padding_line)
+                fh.write(f"debug_header={fake_openai}\n")
+
+            self.assertGreater(oversized.stat().st_size, 1_048_576)
+
+            report = scan_directory_for_secrets(root)
+            self.assertTrue(report.complete)
+            self.assertFalse(report.ok)
+            self.assertEqual(len(report.findings), 1)
+            self.assertEqual(report.findings[0].source, "oversized_log.txt")
+            self.assertEqual(report.findings[0].line_number, 1201)
+            self.assertEqual(report.findings[0].rule, "openai_api_key")
+            self.assertNotIn(fake_openai, report.findings[0].redacted_excerpt)
+
+    def test_oversized_single_line_secret_across_chunk_boundary_is_detected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_gh = "ghp_" + ("AbCd1234" * 4)
+            # Place token straddling the exact 65536-byte chunk boundary on a >1.1 MB single line.
+            prefix = "x" * (65_536 - 10)
+            suffix = "y" * 1_100_000
+            giant_line = root / "minified.txt"
+            giant_line.write_text(f"{prefix} {fake_gh} {suffix}", encoding="utf-8")
+            self.assertGreater(giant_line.stat().st_size, 1_048_576)
+
+            report = scan_directory_for_secrets(root, chunk_bytes=65_536)
+            self.assertTrue(report.complete)
+            self.assertFalse(report.ok)
+            self.assertEqual(len(report.findings), 1)
+            self.assertEqual(report.findings[0].rule, "github_pat")
+            self.assertNotIn(fake_gh, report.findings[0].redacted_excerpt)
+
+    def test_file_exceeding_hard_cap_marks_scan_incomplete_not_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            big = root / "huge.txt"
+            big.write_text("clean " * 300_000, encoding="utf-8")
+            self.assertGreater(big.stat().st_size, 1_048_576)
+
+            report = scan_directory_for_secrets(root, max_file_bytes=1_048_576)
+            self.assertFalse(report.complete)
+            self.assertFalse(report.ok)
+            self.assertEqual(len(report.skipped_files), 1)
+            self.assertEqual(report.skipped_files[0].source, "huge.txt")
+            self.assertIn("exceeds_max_file_bytes", report.skipped_files[0].reason)
 
     def test_dry_run_policy_blocks_all_forbidden_operations(self) -> None:
         policy = DryRunPolicy()

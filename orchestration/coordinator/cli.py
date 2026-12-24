@@ -46,7 +46,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--task-id",
         type=str,
         default=None,
-        help="Specific READY task ID to simulate (default: first READY task in queue).",
+        help="Specific READY task ID to simulate (required if multiple READY tasks exist).",
     )
     dry.add_argument(
         "--lease-ttl",
@@ -62,13 +62,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     scan = subparsers.add_parser(
         "scan-secrets",
-        help="Scan a directory for accidental API keys, tokens, or private keys.",
+        help="Scan a directory in bounded chunks for accidental API keys, tokens, or private keys.",
     )
     scan.add_argument(
         "--root",
         type=Path,
         default=Path("."),
         help="Directory to scan (default: current directory).",
+    )
+    scan.add_argument(
+        "--max-file-bytes",
+        type=int,
+        default=50 * 1024 * 1024,
+        help="Hard per-file byte cap (files above cap mark scan incomplete; default: 50 MiB).",
     )
 
     return parser
@@ -101,11 +107,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "scan-secrets":
-        findings = scan_directory_for_secrets(args.root)
+        report = scan_directory_for_secrets(args.root, max_file_bytes=args.max_file_bytes)
         payload = {
-            "ok": len(findings) == 0,
+            "ok": report.ok,
+            "complete": report.complete,
             "root": str(args.root.resolve()),
-            "findings_count": len(findings),
+            "scanned_files": report.scanned_files,
+            "findings_count": len(report.findings),
             "findings": [
                 {
                     "source": f.source,
@@ -113,11 +121,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "rule": f.rule,
                     "redacted_excerpt": f.redacted_excerpt,
                 }
-                for f in findings
+                for f in report.findings
+            ],
+            "skipped_files_count": len(report.skipped_files),
+            "skipped_files": [
+                {
+                    "source": s.source,
+                    "reason": s.reason,
+                    "size_bytes": s.size_bytes,
+                }
+                for s in report.skipped_files
             ],
         }
         print(json.dumps(payload, indent=2))
-        return 0 if not findings else 1
+        return 0 if report.ok else 1
 
     return 2
 

@@ -43,12 +43,13 @@ python3 -m orchestration.coordinator.cli scan-secrets --root .
 
 ## Package Layout
 
-- `orchestration/schemas/` — Draft 2020-12 JSON Schemas (`task_envelope.schema.json`, `agent_message.schema.json`, `lease.schema.json`, `run_limits.schema.json`) with `additionalProperties: false`.
-- `orchestration/coordinator/schemas.py` — Strict envelope validators (rejects unknown keys, bool-as-int traps, non-UTC timestamps, path traversal, raw secrets, self-addressed messages, and attempts to disable `requires_owner_release_approval`).
+- `orchestration/schemas/` — Draft 2020-12 JSON Schemas (`task_envelope.schema.json`, `agent_message.schema.json`, `lease.schema.json`, `run_limits.schema.json`) with `additionalProperties: false`. Untrusted task envelopes do **not** contain a self-asserted `owner_authorized` boolean.
+- `orchestration/coordinator/authorization.py` — Out-of-band HMAC-SHA256 `OwnerApprovalRecord` verifier bound strictly to `(task_id, branch, allowlisted_owner)` plus `require_live_execution_authorization`, which unconditionally disables live execution in M0.
+- `orchestration/coordinator/schemas.py` — Strict envelope validators (rejects self-asserted `owner_authorized`, unknown keys, bool-as-int traps, non-UTC timestamps, path traversal, raw secrets, self-addressed messages, and attempts to disable `requires_owner_release_approval`).
 - `orchestration/coordinator/state_machine.py` — Explicit finite task state machine (`READY`, `IN_PROGRESS`, `IN_REVIEW`, `CHANGES_REQUESTED`, `READY_FOR_OWNER_RELEASE`, `BLOCKED`, `FAILED`, `DONE`) enforcing independent review (blocks self-approval), finite handoff caps, and owner-only release (`DONE` is always blocked in dry-run).
-- `orchestration/coordinator/leases.py` — `InMemoryLeaseManager` and atomic POSIX `FileLeaseManager` (`O_CREAT | O_EXCL`) with duplicate-acquisition prevention, ownership-checked renew/release, expiry reclamation, and fail-closed handling on corrupt lockfiles.
+- `orchestration/coordinator/leases.py` — `InMemoryLeaseManager` and atomic POSIX `FileLeaseManager` (`O_CREAT | O_EXCL` + mandatory `fcntl.flock` — fails closed with `LeaseError` on platforms without real inter-process locking) with duplicate-acquisition prevention, ownership-checked renew/release, expiry reclamation, and fail-closed handling on corrupt lockfiles.
 - `orchestration/coordinator/limits.py` — Fail-closed `RunLimits` and `RunBudgetTracker` enforcing `max_wall_seconds`, `max_handoffs`, `max_retries`, `max_tool_calls`, `max_changed_files`, and `max_budget_usd` (missing or invalid limits always fail closed).
-- `orchestration/coordinator/security.py` — Secret scanner/redactor, protected-branch guard (blocks `main`, `master`, `HEAD`, non-`agent/*`), workspace confinement, and `DryRunPolicy` (blocks outbound model APIs, agent shell commands, game-source writes, and merge/release).
+- `orchestration/coordinator/security.py` — Bounded-chunk streaming secret scanner (scans >1 MB text files up to 50 MiB in 64 KB chunks with overlap and marks `complete=False`/`ok=False` if any file exceeds the cap or cannot be read), secret redactor, protected-branch guard, workspace confinement, and `DryRunPolicy`.
 - `orchestration/coordinator/dry_run.py` & `cli.py` — Non-mutating dry-run orchestrator and CLI.
 - `orchestration/queue/example-T-002.dryrun.json` & `orchestration/messages/example-msg-001.dryrun.json` — Sample valid envelopes for local dry-run testing.
 
@@ -56,6 +57,9 @@ python3 -m orchestration.coordinator.cli scan-secrets --root .
 
 ## Security & Scope Guarantees (M0)
 
+- **No untrusted queue self-authorization:** Any task JSON attempting to set `owner_authorized` is rejected; live execution is unconditionally disabled in M0.
+- **Fail-closed inter-process locking:** `FileLeaseManager` refuses to run without real POSIX `fcntl.flock` support.
+- **No silent secret-scan skips:** Text files larger than 1 MB are scanned in bounded 64 KB chunks; any unreadable file or file above the hard byte cap marks the scan incomplete (`ok: false`, non-zero exit).
 - **No model API calls:** Zero outbound calls to OpenAI, Gemini, or any external endpoint.
 - **No agent shell execution:** Agent-provided commands are unconditionally blocked.
 - **No game-source modifications:** Dry-run never writes to game source, assets, or git branches.

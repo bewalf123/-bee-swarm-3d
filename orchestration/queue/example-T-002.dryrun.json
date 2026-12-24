@@ -22,7 +22,6 @@
     "Production deployment, automatic merge, or release",
     "Granting broad credentials"
   ],
-  "owner_authorized": true,
   "requires_owner_release_approval": true,
   "limits": {
     "max_wall_seconds": 300,

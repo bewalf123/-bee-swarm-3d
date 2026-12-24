@@ -151,6 +151,92 @@ class TestLeases(unittest.TestCase):
                 ttl_seconds=60,
             )
 
+    def test_file_lease_manager_fails_closed_without_os_locking(self) -> None:
+        import fcntl as real_fcntl
+        from unittest.mock import patch
+        from orchestration.coordinator import leases as leases_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lease_dir = Path(tmp)
+
+            # 1. Construction must fail closed when fcntl is unavailable.
+            with patch.object(leases_mod, "fcntl", None):
+                with self.assertRaises(LeaseError):
+                    FileLeaseManager(lease_dir)
+
+            # 2. Acquire, renew, and release must fail closed if locking becomes unavailable.
+            manager = FileLeaseManager(lease_dir)
+            with patch.object(leases_mod, "fcntl", None):
+                with self.assertRaises(LeaseError):
+                    manager.acquire(
+                        task_id="T-002",
+                        holder="coordinator",
+                        branch="agent/T-002-orchestration-dry-run",
+                        ttl_seconds=60,
+                    )
+            self.assertFalse((lease_dir / "T-002.lease.json").exists())
+
+            lease = manager.acquire(
+                task_id="T-002",
+                holder="coordinator",
+                branch="agent/T-002-orchestration-dry-run",
+                ttl_seconds=60,
+            )
+            with patch.object(leases_mod, "fcntl", None):
+                with self.assertRaises(LeaseError):
+                    manager.renew(
+                        task_id="T-002",
+                        lease_id=lease.lease_id,
+                        holder="coordinator",
+                        ttl_seconds=60,
+                    )
+                with self.assertRaises(LeaseError):
+                    manager.release(
+                        task_id="T-002",
+                        lease_id=lease.lease_id,
+                        holder="coordinator",
+                    )
+            # Lease file must still exist untouched after failed-closed calls.
+            self.assertTrue((lease_dir / "T-002.lease.json").exists())
+
+            # 3. OS-level flock error must fail closed without entering critical section.
+            class _FailingFcntl:
+                LOCK_EX = real_fcntl.LOCK_EX
+                LOCK_UN = real_fcntl.LOCK_UN
+
+                @staticmethod
+                def flock(fd: int, op: int) -> None:
+                    raise OSError("locking unsupported on filesystem")
+
+            with patch.object(leases_mod, "fcntl", _FailingFcntl):
+                with self.assertRaises(LeaseError):
+                    manager.release(
+                        task_id="T-002",
+                        lease_id=lease.lease_id,
+                        holder="coordinator",
+                    )
+            self.assertTrue((lease_dir / "T-002.lease.json").exists())
+
+            # Clean release once locking is available.
+            manager.release(task_id="T-002", lease_id=lease.lease_id, holder="coordinator")
+
+    def test_file_lease_manager_holds_real_os_interprocess_lock(self) -> None:
+        import fcntl as real_fcntl
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lease_dir = Path(tmp)
+            manager = FileLeaseManager(lease_dir)
+            with manager._task_lock("T-002"):
+                lock_path = lease_dir / ".T-002.lock"
+                self.assertTrue(lock_path.exists())
+                fd2 = os.open(lock_path, os.O_RDWR)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        real_fcntl.flock(fd2, real_fcntl.LOCK_EX | real_fcntl.LOCK_NB)
+                finally:
+                    os.close(fd2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,7 +60,6 @@ _TASK_KEYS = frozenset(
         "acceptance_criteria",
         "allowed_paths",
         "out_of_scope",
-        "owner_authorized",
         "requires_owner_release_approval",
         "limits",
     }
@@ -173,7 +172,7 @@ def _validate_relative_path(path_value: str, *, field_name: str) -> str:
 
 @dataclass(frozen=True)
 class TaskEnvelope:
-    """Validated machine-readable task envelope."""
+    """Validated machine-readable task envelope (untrusted queue data; never self-authorizes)."""
 
     schema_version: str
     task_id: str
@@ -185,7 +184,6 @@ class TaskEnvelope:
     acceptance_criteria: tuple[str, ...]
     allowed_paths: tuple[str, ...]
     out_of_scope: tuple[str, ...]
-    owner_authorized: bool
     requires_owner_release_approval: bool
     limits: RunLimits
 
@@ -193,6 +191,11 @@ class TaskEnvelope:
     def from_dict(cls, raw: Any, *, source: str = "<task_envelope>") -> "TaskEnvelope":
         if not isinstance(raw, Mapping):
             raise ValidationError("TaskEnvelope must be a JSON object.")
+        if "owner_authorized" in raw:
+            raise PolicyViolationError(
+                "Self-asserted 'owner_authorized' field is forbidden in untrusted task JSON; "
+                "owner authorization must be verified out-of-band."
+            )
         _assert_exact_keys(raw, _TASK_KEYS, "TaskEnvelope")
         _assert_no_raw_secrets(raw, source=source)
 
@@ -239,8 +242,6 @@ class TaskEnvelope:
             item_max_len=500,
         )
 
-        if not isinstance(raw["owner_authorized"], bool):
-            raise ValidationError("owner_authorized must be a boolean.")
         if raw["requires_owner_release_approval"] is not True:
             raise PolicyViolationError(
                 "requires_owner_release_approval must be true; owner release approval cannot be bypassed."
@@ -259,7 +260,6 @@ class TaskEnvelope:
             acceptance_criteria=acceptance_criteria,
             allowed_paths=allowed_paths,
             out_of_scope=out_of_scope,
-            owner_authorized=raw["owner_authorized"],
             requires_owner_release_approval=True,
             limits=limits,
         )

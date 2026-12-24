@@ -31,7 +31,6 @@ def _valid_task_dict() -> dict:
         "acceptance_criteria": ["All unit tests pass."],
         "allowed_paths": ["orchestration/"],
         "out_of_scope": ["Model API calls"],
-        "owner_authorized": True,
         "requires_owner_release_approval": True,
         "limits": {
             "max_wall_seconds": 300,

@@ -1,5 +1,11 @@
 """Public exports for the Milestone M0 dry-run coordinator package."""
 
+from .authorization import (
+    OwnerApprovalRecord,
+    require_live_execution_authorization,
+    sign_owner_approval,
+    verify_signed_owner_approval,
+)
 from .dry_run import DryRunResult, load_message_envelopes, load_queue_envelopes, run_dry_run
 from .errors import (
     LeaseError,
@@ -15,6 +21,8 @@ from .schemas import AgentMessageEnvelope, LeaseRecord, TaskEnvelope
 from .security import (
     DryRunPolicy,
     SecretFinding,
+    SecretScanReport,
+    SkippedFile,
     assert_safe_feature_branch,
     assert_within_workspace,
     detect_secrets_in_text,
@@ -34,10 +42,13 @@ __all__ = [
     "LeaseRecord",
     "LimitExceededError",
     "OrchestrationError",
+    "OwnerApprovalRecord",
     "PolicyViolationError",
     "RunBudgetTracker",
     "RunLimits",
     "SecretFinding",
+    "SecretScanReport",
+    "SkippedFile",
     "StateTransitionError",
     "TaskEnvelope",
     "TaskState",
@@ -50,6 +61,9 @@ __all__ = [
     "load_message_envelopes",
     "load_queue_envelopes",
     "redact_secrets",
+    "require_live_execution_authorization",
     "run_dry_run",
     "scan_directory_for_secrets",
+    "sign_owner_approval",
+    "verify_signed_owner_approval",
 ]
