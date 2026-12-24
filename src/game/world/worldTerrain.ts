@@ -182,7 +182,9 @@ export type InteractiveLandmarkKind =
   | 'teleporter'
   | 'ticket_tent'
   | 'leaderboard'
-  | 'portal';
+  | 'portal'
+  | 'landmark'
+  | 'sub_place_return';
 
 import {
   HIVE_SLOT_IDS,
@@ -192,6 +194,7 @@ import {
   getLandmarkReference,
 } from '../../data/worldReferenceLoader';
 import { getCannonDef, getTeleporterDef } from './worldTransport';
+import { getSubPlaceByEntryLandmark, type SubPlaceId } from './worldSubPlaces';
 
 export { HIVE_SLOT_IDS, type HiveSlotId };
 
@@ -209,6 +212,11 @@ export interface InteractiveLandmarkDef {
   requiredBees?: number;
   /** Travel axis passing through a progression gate arch ('z' = N/S passage, 'x' = E/W passage). */
   passAxis?: 'z' | 'x';
+  category?: string;
+  coordinateStatus?: 'measured' | 'estimated';
+  confidenceLevel?: 'high' | 'medium' | 'low';
+  isPlaceholderVolume?: boolean;
+  subPlaceId?: SubPlaceId;
 }
 
 /**
@@ -777,7 +785,7 @@ export const WORLD_OVERHANGS: readonly OverhangVolumeDef[] = [
     zone: 'Starter Zone',
     minX: 244.0,
     maxX: 336.0,
-    minZ: -204.0,
+    minZ: -200.0,
     maxZ: -120.0,
     floorY: refLandmarkElev('king_beetle_lair', -1.0),
     ceilingY: 22.0,
@@ -1392,62 +1400,107 @@ export const STARTER_FIELD_PLOTS: readonly StarterFieldPlotDef[] =
       f.theme === 'clover',
   );
 
+const _hiveHubPortalRef = getLandmarkReference('hive_hub_portal')?.coordinates_threejs ?? { x: 270, y: 2, z: -5 };
+const _retroPortalRef = getLandmarkReference('retro_swarm_portal')?.coordinates_threejs ?? { x: 420, y: 76, z: -455 };
+
 /**
  * Separate instanced / portal fields (NOT placed on the continuous overworld terrain).
- * Completes the 23/23 documented fields (17 regular + 1 Ant + 5 instanced = 23).
+ * Completes the 23/23 canonical fields (17 regular + 1 Ant + 5 instanced = 23) with
+ * legacy retro_yellow_brick / retro_green_brick naming drift resolved cleanly to WORLD_REFERENCE.
  */
 export const PORTAL_INSTANCED_FIELDS: readonly PortalInstancedFieldDef[] = [
   {
     id: 'hub_field',
     name: 'Hub Field',
-    portalId: 'portal_hive_hub',
+    portalId: 'hive_hub_portal',
     portalName: 'Hive Hub Portal',
-    portalX: 51.6,
-    portalY: 1.0,
-    portalZ: 38.0,
+    portalX: _hiveHubPortalRef.x,
+    portalY: _hiveHubPortalRef.y,
+    portalZ: _hiveHubPortalRef.z,
     zone: '20-Bee Zone',
   },
   {
-    id: 'retro_red_brick',
-    name: 'Red Brick Field (Retro Swarm)',
-    portalId: 'portal_retro_swarm',
-    portalName: 'Retro Swarm Portal',
-    portalX: 89.6,
-    portalY: 12.5,
-    portalZ: -103.6,
+    id: 'mixed_brick_field',
+    name: 'Mixed Brick Field',
+    portalId: 'retro_swarm_portal',
+    portalName: 'Retro Swarm Challenge Portal',
+    portalX: _retroPortalRef.x,
+    portalY: _retroPortalRef.y,
+    portalZ: _retroPortalRef.z,
     zone: '10-Bee Zone',
   },
   {
-    id: 'retro_blue_brick',
-    name: 'Blue Brick Field (Retro Swarm)',
-    portalId: 'portal_retro_swarm',
-    portalName: 'Retro Swarm Portal',
-    portalX: 89.6,
-    portalY: 12.5,
-    portalZ: -103.6,
+    id: 'blue_brick_field',
+    name: 'Blue Brick Field',
+    portalId: 'retro_swarm_portal',
+    portalName: 'Retro Swarm Challenge Portal',
+    portalX: _retroPortalRef.x,
+    portalY: _retroPortalRef.y,
+    portalZ: _retroPortalRef.z,
     zone: '10-Bee Zone',
   },
   {
-    id: 'retro_yellow_brick',
-    name: 'Yellow Brick Field (Retro Swarm)',
-    portalId: 'portal_retro_swarm',
-    portalName: 'Retro Swarm Portal',
-    portalX: 89.6,
-    portalY: 12.5,
-    portalZ: -103.6,
+    id: 'red_brick_field',
+    name: 'Red Brick Field',
+    portalId: 'retro_swarm_portal',
+    portalName: 'Retro Swarm Challenge Portal',
+    portalX: _retroPortalRef.x,
+    portalY: _retroPortalRef.y,
+    portalZ: _retroPortalRef.z,
     zone: '10-Bee Zone',
   },
   {
-    id: 'retro_green_brick',
-    name: 'Green Brick Field (Retro Swarm)',
-    portalId: 'portal_retro_swarm',
-    portalName: 'Retro Swarm Portal',
-    portalX: 89.6,
-    portalY: 12.5,
-    portalZ: -103.6,
+    id: 'white_brick_field',
+    name: 'White Brick Field',
+    portalId: 'retro_swarm_portal',
+    portalName: 'Retro Swarm Challenge Portal',
+    portalX: _retroPortalRef.x,
+    portalY: _retroPortalRef.y,
+    portalZ: _retroPortalRef.z,
     zone: '10-Bee Zone',
   },
 ] as const;
+
+export interface CanonicalLandmarkRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly zone: string;
+  readonly category: string;
+  readonly requiredBees: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly coordinateStatus: 'measured' | 'estimated';
+  readonly confidenceLevel: 'high' | 'medium' | 'low';
+  readonly isPlaceholderVolume: boolean;
+  readonly notes?: string;
+}
+
+/**
+ * Complete 63-landmark canonical registry derived 1-to-1 from `WORLD_REFERENCE.landmarks`
+ * (`src/data/bss_world_reference.json`). Zero invented 40+ bee content; estimated / low-confidence
+ * landmarks carry `isPlaceholderVolume: true` so rendering and inspection stay honest.
+ */
+export const CANONICAL_LANDMARKS: readonly CanonicalLandmarkRecord[] =
+  WORLD_REFERENCE.landmarks.map((lm) => {
+    const c = lm.coordinates_threejs ?? { x: 0, y: 0, z: 0 };
+    const status: 'measured' | 'estimated' =
+      lm.coordinate_status === 'measured' ? 'measured' : 'estimated';
+    return {
+      id: lm.id,
+      name: lm.name,
+      zone: ZONE_DISPLAY_NAME_BY_REF_ID[lm.zone] ?? lm.zone,
+      category: lm.category,
+      requiredBees: lm.required_bees,
+      x: c.x,
+      y: c.y,
+      z: c.z,
+      coordinateStatus: status,
+      confidenceLevel: lm.confidence_level,
+      isPlaceholderVolume: status === 'estimated' || lm.confidence_level !== 'high',
+      notes: `${lm.name} (${lm.category}) — ${ZONE_DISPLAY_NAME_BY_REF_ID[lm.zone] ?? lm.zone}, faces ${lm.orientation}.`,
+    };
+  });
 
 /**
  * Auto-generated solid perimeter wall & roof-slab AABB colliders for all 4 canonical
@@ -1527,7 +1580,8 @@ export const WORLD_OVERHANG_COLLIDERS: readonly AabbCollider[] = WORLD_OVERHANGS
 );
 
 /**
- * Solid world AABB colliders shared by player physics AND follow-camera wall pull-in.
+ * Solid canonical 1:1 Roblox stud world AABB colliders shared by player physics AND
+ * follow-camera wall pull-in (strictly clear of all 18 canonical flower fields and ramps).
  */
 export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
   // Six-Hive Row monolith wall (1:1 Roblox stud scale, ~225 studs E-W behind Z=0 claim pads)
@@ -1541,125 +1595,114 @@ export const WORLD_AABB_COLLIDERS: readonly AabbCollider[] = [
     maxY: 54.0,
     blocksCamera: true,
   },
-  // Noob Shop dark olive building + Rooftop Star Hall (legacy Stage 1 collider, replaced in Stage 5)
-  {
-    id: 'noob_shop',
-    minX: 27.0,
-    maxX: 43.0,
-    minZ: -4.2,
-    maxZ: 5.4,
-    minY: 0,
-    maxY: 13.0,
-    blocksCamera: true,
-  },
-  // Honey Dispenser base near Noob Shop
-  {
-    id: 'honey_dispenser',
-    minX: 23.0,
-    maxX: 25.4,
-    minZ: 3.4,
-    maxZ: 5.6,
-    minY: 0,
-    maxY: 4.0,
-    blocksCamera: false,
-  },
-  // Basic Egg Shop / Instant Converter kiosk
+  // Starter Basic Egg Shop kiosk (-38.8, 0.6, -88.6) dead center in Sunflower-Dandelion corridor
   {
     id: 'basic_egg_shop',
-    minX: -9.0,
-    maxX: -5.2,
-    minZ: -11.4,
-    maxZ: -8.2,
+    minX: -45.0,
+    maxX: -32.6,
+    minZ: -94.0,
+    maxZ: -83.0,
     minY: 0,
-    maxY: 4.2,
+    maxY: 12.0,
     blocksCamera: false,
   },
-  // Mother Bear Red/White Striped Tent & Treat Shop
+  // Starter Honey Dispenser (142.8, 1.0, -12.4) at East end of Hive Row
   {
-    id: 'mother_bear_tent',
-    minX: -25.8,
-    maxX: -12.0,
-    minZ: -37.2,
-    maxZ: -31.0,
+    id: 'honey_dispenser',
+    minX: 138.0,
+    maxX: 147.6,
+    minZ: -17.0,
+    maxZ: -7.8,
     minY: 0,
-    maxY: 5.2,
-    blocksCamera: true,
+    maxY: 11.0,
+    blocksCamera: false,
   },
-  // Ticket Tent awning pavilion (SW corner behind Hive #1)
-  {
-    id: 'ticket_tent',
-    minX: -28.0,
-    maxX: -18.8,
-    minZ: 13.4,
-    maxZ: 21.8,
-    minY: 0,
-    maxY: 5.0,
-    blocksCamera: true,
-  },
-  // Global Top Honeymakers leaderboard frame (East of Dandelion Field)
+  // Starter Top Honeymakers Leaderboard (122, 0, -22) flanking East Hive Row
   {
     id: 'leaderboard_frame',
-    minX: 22.8,
-    maxX: 25.2,
-    minZ: -14.2,
-    maxZ: -10.8,
+    minX: 119.0,
+    maxX: 125.0,
+    minZ: -25.0,
+    maxZ: -19.0,
     minY: 0,
-    maxY: 4.8,
+    maxY: 14.0,
     blocksCamera: false,
   },
-  // Blue HQ translucent royal-blue glass hall at East end of Blue Flower Field (Y = 0)
+  // Starter Mother Bear Striped Tent (-160, 0, -145) West of Sunflower Field (minX=-150)
+  {
+    id: 'mother_bear_tent',
+    minX: -178.0,
+    maxX: -154.0,
+    minZ: -156.0,
+    maxZ: -134.0,
+    minY: 0,
+    maxY: 14.0,
+    blocksCamera: true,
+  },
+  // Starter Ticket Tent (-175, 0, 5) West of Red Cannon pad
+  {
+    id: 'ticket_tent',
+    minX: -186.0,
+    maxX: -164.0,
+    minZ: -5.0,
+    maxZ: 15.0,
+    minY: 0,
+    maxY: 14.0,
+    blocksCamera: true,
+  },
+  // Starter Blue HQ glass hall behind front doorway & Blue HQ Teleporter (390, 0, -234)
   {
     id: 'blue_hq',
-    minX: 59.0,
-    maxX: 84.0,
-    minZ: -39.6,
-    maxZ: -22.4,
+    minX: 398.0,
+    maxX: 424.0,
+    minZ: -256.0,
+    maxZ: -212.0,
     minY: 0,
-    maxY: 11.2,
+    maxY: 22.0,
     blocksCamera: true,
   },
-  // Pro Shop on 10-Bee Deck
+  // 10-Bee Pro Shop (263, 65, -493) West of Pineapple Patch, clear of Slingshot landing plaza
   {
     id: 'pro_shop',
-    minX: 39.2,
-    maxX: 51.0,
-    minZ: -88.4,
-    maxZ: -73.0,
-    minY: 9.5,
-    maxY: 18.0,
+    minX: 256.5,
+    maxX: 268.0,
+    minZ: -508.0,
+    maxZ: -478.0,
+    minY: 64.0,
+    maxY: 86.0,
     blocksCamera: true,
   },
-  // Red HQ barn on 15-Bee West Arm
+  // 15-Bee Lower Red HQ barn South of front courtyard & Red HQ Teleporter (-236, 16, -116)
   {
     id: 'red_hq',
-    minX: -46.8,
-    maxX: -30.8,
-    minZ: -17.6,
-    maxZ: -5.2,
-    minY: 9.5,
-    maxY: 20.5,
+    minX: -258.0,
+    maxX: -214.0,
+    minZ: -110.0,
+    maxZ: -86.0,
+    minY: 16.0,
+    maxY: 42.0,
     blocksCamera: true,
   },
-  // Badge Bearer's Guild yellow hall on 15-Bee West Arm
+  // 15-Bee Upper Badge Bearer's Guild (-235, 64, -415) with Mythic Meteor Summoner on roof
   {
     id: 'badge_guild',
-    minX: -62.0,
-    maxX: -45.0,
-    minZ: -57.6,
-    maxZ: -40.0,
-    minY: 11.0,
-    maxY: 21.0,
+    minX: -256.0,
+    maxX: -214.0,
+    minZ: -434.0,
+    maxZ: -396.0,
+    minY: 64.0,
+    maxY: 92.0,
     blocksCamera: true,
   },
-  // Mountain Top Shop dark charcoal silhouette on 25-Bee Summit
+  // 25-Bee Mountain Top Shop (245, 172, -525) East of Mountain Top Field (maxX=222)
   {
     id: 'mountain_top_shop',
-    minX: 9.0,
-    maxX: 19.6,
-    minZ: -85.0,
-    maxZ: -66.0,
-    minY: 18.5,
-    maxY: 26.5,
+    minX: 234.0,
+    maxX: 254.0,
+    minZ: -546.0,
+    maxZ: -504.0,
+    minY: 172.0,
+    maxY: 196.0,
     blocksCamera: true,
   },
   ...WORLD_OVERHANG_COLLIDERS,
@@ -1689,6 +1732,10 @@ function buildGateLandmarkFromRef(spec: {
     radius: spec.radius ?? 12.0,
     requiredBees: spec.requiredBees,
     passAxis: spec.passAxis,
+    category: ref.category,
+    coordinateStatus: ref.coordinate_status === 'measured' ? 'measured' : 'estimated',
+    confidenceLevel: ref.confidence_level,
+    isPlaceholderVolume: ref.coordinate_status !== 'measured',
   };
 }
 
@@ -1699,13 +1746,92 @@ const _blueCannon = getCannonDef('blue_cannon');
 const _blueHqTp = getTeleporterDef('blue_hq_teleporter');
 const _redHqTp = getTeleporterDef('red_hq_teleporter');
 
+/** Specific landmark IDs already mapped to specialized interactive kinds or sub-place portals. */
+const SPECIALIZED_LANDMARK_REF_IDS = new Set<string>([
+  'hive_row_array',
+  'red_cannon',
+  'slingshot',
+  'yellow_cannon',
+  'blue_cannon',
+  'basic_bee_gate',
+  'brave_bee_gate',
+  'honey_bee_gate',
+  'ant_gate',
+  'lion_bee_gate',
+  'bear_gate',
+  'windy_bee_gate',
+]);
+
+const LANDMARK_KIND_BY_REF_ID: Readonly<Record<string, InteractiveLandmarkKind>> = {
+  black_bear: 'black_bear',
+  mother_bear: 'mother_bear',
+  brown_bear: 'brown_bear',
+  panda_bear: 'panda_bear',
+  science_bear: 'science_bear',
+  polar_bear: 'polar_bear',
+  dapper_bear_shop: 'dapper_bear',
+  spirit_bear: 'spirit_bear',
+  onett_npc: 'onett',
+  noob_shop: 'noob_shop',
+  pro_shop: 'pro_shop',
+  mountain_top_shop: 'mountain_top_shop',
+  honey_dispenser: 'honey_dispenser',
+  ticket_tent: 'ticket_tent',
+  hive_hub_portal: 'portal',
+  retro_swarm_portal: 'portal',
+  gummy_egg_claim: 'portal',
+};
+
+const LANDMARK_INTERACTION_ID_BY_REF_ID: Readonly<Record<string, string>> = {
+  dapper_bear_shop: 'dapper_bear',
+  onett_npc: 'onett',
+};
+
+const CANONICAL_REMAINING_INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] =
+  CANONICAL_LANDMARKS.filter((lm) => !SPECIALIZED_LANDMARK_REF_IDS.has(lm.id)).map((lm) => {
+    const subPlace = getSubPlaceByEntryLandmark(lm.id);
+    const kind: InteractiveLandmarkKind =
+      LANDMARK_KIND_BY_REF_ID[lm.id] ?? (subPlace ? 'portal' : 'landmark');
+    const id = LANDMARK_INTERACTION_ID_BY_REF_ID[lm.id] ?? lm.id;
+    // Preserve ground floor elevation for Red HQ (16.0) & Noob Shop (0.6) so proximity check matches player feet
+    const y = lm.id === 'red_hq' ? 16.0 : lm.y;
+    const radius =
+      kind === 'portal'
+        ? 10.0
+        : lm.category === 'shop' || lm.category === 'hq' || lm.category === 'building'
+          ? 11.0
+          : 9.0;
+    return {
+      id,
+      referenceId: lm.id,
+      kind,
+      title: lm.name,
+      x: lm.x,
+      y,
+      z: lm.z,
+      radius,
+      requiredBees: lm.requiredBees,
+      category: lm.category,
+      coordinateStatus: lm.coordinateStatus,
+      confidenceLevel: lm.confidenceLevel,
+      isPlaceholderVolume: lm.isPlaceholderVolume,
+      ...(subPlace ? { subPlaceId: subPlace.id } : {}),
+    };
+  });
+
 /**
- * Calibrated interactive landmarks across the Starter Zone, all 7 Canonical Progression Gates,
- * all 4 Discovered-Type Ballistic Cannons, and both Faction HQ Teleporters (Stage 4).
+ * Complete canonical interactive landmark registry:
+ * - 6 directional Starter Hive claim pads (`hive_row_array`)
+ * - 7 canonical Progression Gates (`basic_bee_gate` .. `windy_bee_gate`)
+ * - 4 canonical Discovered-Type Ballistic Launchers (`slingshot`, `yellow_cannon`, `blue_cannon`, `red_cannon`)
+ * - 2 canonical Faction HQ Teleporters (`blue_hq_teleporter`, `red_hq_teleporter`)
+ * - All remaining 51 canonical landmarks from `WORLD_REFERENCE.landmarks` (total = all 63 landmarks covered!)
+ * - Starter Top Honeymakers Leaderboard (`leaderboard`)
  */
 export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
   ...HIVE_SLAB_X_COORDS.map((x, idx) => ({
     id: HIVE_SLOT_IDS[idx],
+    referenceId: 'hive_row_array',
     kind: 'hive_pad' as const,
     title: `Hive #${idx + 1}`,
     x,
@@ -1714,53 +1840,19 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     radius: 12.0,
     hiveIndex: idx,
     hiveSlotId: HIVE_SLOT_IDS[idx],
+    coordinateStatus: 'measured' as const,
+    confidenceLevel: 'high' as const,
   })),
   {
-    id: 'black_bear',
-    kind: 'black_bear',
-    title: 'Black Bear',
-    x: -24.8,
+    id: 'leaderboard',
+    kind: 'leaderboard',
+    title: 'Top Honeymakers Board',
+    x: 122.0,
     y: 0,
-    z: -0.8,
-    radius: 3.8,
+    z: -22.0,
+    radius: 8.5,
   },
-  {
-    id: 'mother_bear',
-    kind: 'mother_bear',
-    title: 'Mother Bear',
-    x: -18.5,
-    y: 0,
-    z: -29.8,
-    radius: 3.8,
-  },
-  {
-    id: 'brown_bear',
-    kind: 'brown_bear',
-    title: 'Brown Bear',
-    x: 56.5,
-    y: 3.5,
-    z: -14.5,
-    radius: 3.8,
-  },
-  {
-    id: 'noob_shop',
-    kind: 'noob_shop',
-    title: 'Noob Shop',
-    x: 25.4,
-    y: 0,
-    z: 0.4,
-    radius: 4.2,
-  },
-  {
-    id: 'honey_dispenser',
-    kind: 'honey_dispenser',
-    title: 'Honey Dispenser',
-    x: 22.8,
-    y: 0,
-    z: 4.5,
-    radius: 3.2,
-  },
-  // Stage 4 Canonical Ballistic Launchers (Starter Zone)
+  // Stage 4 Canonical Ballistic Launchers
   {
     id: 'red_cannon',
     referenceId: _redCannon.referenceId,
@@ -1770,6 +1862,8 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     y: _redCannon.origin.y,
     z: _redCannon.origin.z,
     radius: 9.0,
+    coordinateStatus: 'measured',
+    confidenceLevel: 'high',
   },
   {
     id: 'slingshot',
@@ -1780,6 +1874,32 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     y: _slingshot.origin.y,
     z: _slingshot.origin.z,
     radius: 8.5,
+    coordinateStatus: 'estimated',
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'yellow_cannon',
+    referenceId: _yellowCannon.referenceId,
+    kind: 'yellow_cannon',
+    title: _yellowCannon.title,
+    x: _yellowCannon.origin.x,
+    y: _yellowCannon.origin.y,
+    z: _yellowCannon.origin.z,
+    radius: 9.0,
+    coordinateStatus: 'estimated',
+    confidenceLevel: 'medium',
+  },
+  {
+    id: 'blue_cannon',
+    referenceId: _blueCannon.referenceId,
+    kind: 'blue_cannon',
+    title: _blueCannon.title,
+    x: _blueCannon.origin.x,
+    y: _blueCannon.origin.y,
+    z: _blueCannon.origin.z,
+    radius: 9.0,
+    coordinateStatus: 'measured',
+    confidenceLevel: 'high',
   },
   // Stage 4 Canonical Faction HQ Teleporters
   {
@@ -1791,6 +1911,8 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     y: _blueHqTp.origin.y,
     z: _blueHqTp.origin.z,
     radius: 9.5,
+    coordinateStatus: 'measured',
+    confidenceLevel: 'high',
   },
   {
     id: _redHqTp.id,
@@ -1801,26 +1923,10 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     y: _redHqTp.origin.y,
     z: _redHqTp.origin.z,
     radius: 9.5,
+    coordinateStatus: 'measured',
+    confidenceLevel: 'high',
   },
-  {
-    id: 'ticket_tent',
-    kind: 'ticket_tent',
-    title: 'Ticket Shop Tent',
-    x: -23.4,
-    y: 0,
-    z: 12.2,
-    radius: 3.6,
-  },
-  {
-    id: 'leaderboard',
-    kind: 'leaderboard',
-    title: 'Top Honeymakers Board',
-    x: 22.2,
-    y: 0,
-    z: -12.4,
-    radius: 3.4,
-  },
-  // All 7 Canonical Progression Gates bound directly to WORLD_REFERENCE (Stage 4)
+  // All 7 Canonical Progression Gates bound directly to WORLD_REFERENCE
   buildGateLandmarkFromRef({
     id: 'gate_5_bee',
     referenceId: 'basic_bee_gate',
@@ -1873,117 +1979,8 @@ export const INTERACTIVE_LANDMARKS: readonly InteractiveLandmarkDef[] = [
     requiredBees: 35,
     passAxis: 'x',
   }),
-  // Upper Zone Bears, Shops & Portals (non-cannon/gate meshes migrated in Stage 5)
-  {
-    id: 'panda_bear',
-    kind: 'panda_bear',
-    title: 'Panda Bear',
-    x: 36.6,
-    y: 4.5,
-    z: -42.8,
-    radius: 3.8,
-  },
-  {
-    id: 'science_bear',
-    kind: 'science_bear',
-    title: 'Science Bear',
-    x: 65.5,
-    y: 11.5,
-    z: -48.5,
-    radius: 3.8,
-  },
-  {
-    id: 'yellow_cannon',
-    referenceId: _yellowCannon.referenceId,
-    kind: 'yellow_cannon',
-    title: _yellowCannon.title,
-    x: _yellowCannon.origin.x,
-    y: _yellowCannon.origin.y,
-    z: _yellowCannon.origin.z,
-    radius: 9.0,
-  },
-  {
-    id: 'pro_shop',
-    kind: 'pro_shop',
-    title: 'Pro Shop',
-    x: 52.0,
-    y: 9.5,
-    z: -80.0,
-    radius: 4.2,
-  },
-  {
-    id: 'polar_bear',
-    kind: 'polar_bear',
-    title: 'Polar Bear',
-    x: -1.4,
-    y: 14.0,
-    z: -62.4,
-    radius: 3.8,
-  },
-  {
-    id: 'blue_cannon',
-    referenceId: _blueCannon.referenceId,
-    kind: 'blue_cannon',
-    title: _blueCannon.title,
-    x: _blueCannon.origin.x,
-    y: _blueCannon.origin.y,
-    z: _blueCannon.origin.z,
-    radius: 9.0,
-  },
-  {
-    id: 'dapper_bear',
-    kind: 'dapper_bear',
-    title: 'Dapper Bear',
-    x: 102.0,
-    y: 12.5,
-    z: -102.0,
-    radius: 3.8,
-  },
-  {
-    id: 'mountain_top_shop',
-    kind: 'mountain_top_shop',
-    title: 'Mountain Top Shop',
-    x: 20.5,
-    y: 18.5,
-    z: -75.5,
-    radius: 4.2,
-  },
-  {
-    id: 'onett',
-    kind: 'onett',
-    title: 'Onett',
-    x: 22.6,
-    y: 18.5,
-    z: -136.0,
-    radius: 4.2,
-  },
-  {
-    id: 'spirit_bear',
-    kind: 'spirit_bear',
-    title: 'Spirit Bear',
-    x: -46.8,
-    y: 4.5,
-    z: 35.0,
-    radius: 4.2,
-  },
-  {
-    id: 'portal_hive_hub',
-    kind: 'portal',
-    title: 'Hive Hub Portal (Hub Field)',
-    x: 51.6,
-    y: 1.0,
-    z: 38.0,
-    radius: 4.0,
-  },
-  {
-    id: 'portal_retro_swarm',
-    kind: 'portal',
-    title: 'Retro Swarm Portal (4 Brick Fields)',
-    x: 89.6,
-    y: 12.5,
-    z: -103.6,
-    radius: 4.0,
-  },
+  // All remaining 51 canonical landmarks (NPCs, 2024-2026 structures, shops, machines, caves, portals)
+  ...CANONICAL_REMAINING_INTERACTIVE_LANDMARKS,
 ] as const;
 
 /**

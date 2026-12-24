@@ -469,19 +469,19 @@ export const PORTAL_FIELD_CATALOG: readonly PortalFieldCatalogEntry[] = [
   makePortalEntryFromRef('hub_field', 'hub_field', 'hub_field', 'hub'),
   makePortalEntryFromRef(
     'mixed_brick',
-    'retro_yellow_brick',
+    'mixed_brick_field',
     'mixed_brick_field',
     'retro_brick',
-    'CONFLICT: Legacy worldTerrain.ts id retro_yellow_brick reconciled to canonical Mixed Brick Field (Stage 5 migrates sub-place portals).',
+    'Resolved canonical Mixed Brick Field (replaces legacy retro_yellow_brick placeholder ID).',
   ),
-  makePortalEntryFromRef('blue_brick', 'retro_blue_brick', 'blue_brick_field', 'retro_brick'),
-  makePortalEntryFromRef('red_brick', 'retro_red_brick', 'red_brick_field', 'retro_brick'),
+  makePortalEntryFromRef('blue_brick', 'blue_brick_field', 'blue_brick_field', 'retro_brick'),
+  makePortalEntryFromRef('red_brick', 'red_brick_field', 'red_brick_field', 'retro_brick'),
   makePortalEntryFromRef(
     'white_brick',
-    'retro_green_brick',
+    'white_brick_field',
     'white_brick_field',
     'retro_brick',
-    'CONFLICT: Legacy worldTerrain.ts id retro_green_brick reconciled to canonical White Brick Field (Stage 5 migrates sub-place portals).',
+    'Resolved canonical White Brick Field (replaces legacy retro_green_brick placeholder ID).',
   ),
 ] as const;
 

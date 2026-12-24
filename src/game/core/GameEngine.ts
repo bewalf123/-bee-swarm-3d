@@ -27,10 +27,12 @@ import {
   launchPlayerFromCannon,
   respawnPlayer,
   stepPlayerPhysics,
+  stepSubPlacePhysics,
   teleportPlayer,
 } from '../player/playerPhysics';
 import { SaveManager } from '../save/SaveManager';
 import { SaveData } from '../save/saveSchema';
+import { getLandmarkReference } from '../../data/worldReferenceLoader';
 import { canAccessProgressionGate } from '../world/progressionGateAccess';
 import {
   type CannonId,
@@ -38,6 +40,11 @@ import {
   checkCannonAccess,
   checkTeleporterAccess,
 } from '../world/worldTransport';
+import {
+  type SubPlaceId,
+  checkSubPlaceAccess,
+  getSubPlaceDef,
+} from '../world/worldSubPlaces';
 
 export type GameLifecycleState = 'title' | 'playing' | 'paused';
 
@@ -104,6 +111,15 @@ const _idleEvents: PlayerStepEvents = {
   distanceMoved: 0,
 };
 
+function isFiveBeeZoneName(zoneName: string): boolean {
+  return (
+    zoneName === '5-Bee Zone' ||
+    zoneName === 'Spider Field' ||
+    zoneName === 'Strawberry Field' ||
+    zoneName === 'Bamboo Field'
+  );
+}
+
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: GameEngineCallbacks;
@@ -120,6 +136,8 @@ export class GameEngine {
 
   private gameState: GameLifecycleState = 'title';
   private currentZoneName = 'Starter Zone';
+  private activeSubPlace: SubPlaceId | null = null;
+  private subPlaceReturnAnchor: { x: number; y: number; z: number; facingYaw: number } | null = null;
   private contextLost = false;
   private disposed = false;
   private frameId = 0;
@@ -177,7 +195,7 @@ export class GameEngine {
       saveState.player.position.y,
     );
     this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
-    if (this.currentZoneName === '5-Bee Zone') {
+    if (isFiveBeeZoneName(this.currentZoneName)) {
       this.checklist.reachedFiveBeeZone = true;
     }
 
@@ -392,6 +410,9 @@ export class GameEngine {
     if (this.gameState !== 'playing') return;
     this.playerCharacter.triggerScooperSwing();
     this.audio.playUiClick(1.22);
+    if (this.activeSubPlace !== null) {
+      return;
+    }
     // Stage 3 calibrated reach/radius for canonical 4x4 stud flower tiles (harvests a ~3-9 tile patch ahead)
     const harvestX =
       this.playerState.x + Math.sin(this.playerState.facingYaw) * 6.0;
@@ -407,11 +428,88 @@ export class GameEngine {
     this.syncBodyState();
   }
 
+  private enterSubPlace(subPlaceId: SubPlaceId): WorldNotice {
+    const def = getSubPlaceDef(subPlaceId);
+    this.subPlaceReturnAnchor = {
+      x: def.returnAnchor.x,
+      y: def.returnAnchor.y,
+      z: def.returnAnchor.z,
+      facingYaw: def.returnFacingYaw,
+    };
+    this.activeSubPlace = subPlaceId;
+    this.worldEnvironment.setActiveSubPlace(subPlaceId, this.scene);
+
+    this.playerState.x = def.roomSpawn.x;
+    this.playerState.y = def.roomSpawn.y;
+    this.playerState.z = def.roomSpawn.z;
+    this.playerState.vx = 0;
+    this.playerState.vy = 0;
+    this.playerState.vz = 0;
+    this.playerState.grounded = true;
+    this.playerState.cannonBallistic = false;
+    this.playerState.facingYaw = Math.PI;
+    this.followCam.targetYaw = 0;
+    this.currentZoneName = def.name;
+    this.nearbyLandmark = null;
+    this.audio.playStartChime();
+
+    return {
+      title: `Entered ${def.name}`,
+      body: `${def.notes} Walk to the Return to Mountain portal (or press R) to return cleanly.`,
+    };
+  }
+
+  private exitSubPlace(returnToDefaultSpawn = false): WorldNotice | null {
+    if (this.activeSubPlace === null) return null;
+    const prevDef = getSubPlaceDef(this.activeSubPlace);
+    const anchor = this.subPlaceReturnAnchor;
+    this.activeSubPlace = null;
+    this.subPlaceReturnAnchor = null;
+    this.worldEnvironment.setActiveSubPlace(null, this.scene);
+
+    if (returnToDefaultSpawn || !anchor) {
+      const spawn = this.saveManager.getState().player.spawnPosition;
+      respawnPlayer(this.playerState, spawn.x, spawn.z);
+    } else {
+      teleportPlayer(
+        this.playerState,
+        anchor.x,
+        anchor.y,
+        anchor.z,
+        anchor.facingYaw,
+      );
+    }
+
+    this.currentZoneName = getZoneNameAt(
+      this.playerState.x,
+      this.playerState.z,
+      this.playerState.y,
+    );
+    this.nearbyLandmark = findNearestInteractiveLandmark(
+      this.playerState.x,
+      this.playerState.y,
+      this.playerState.z,
+    );
+    this.audio.playRespawn();
+    return {
+      title: `Returned from ${prevDef.name}`,
+      body: `Back on the main mountain (${this.currentZoneName}).`,
+    };
+  }
+
   private buildPrompt(
     landmark: InteractiveLandmarkDef | null,
     save: SaveData,
   ): NearbyInteractionPrompt | null {
     if (!landmark) return null;
+    if (landmark.kind === 'sub_place_return') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: 'Return to Main Mountain',
+      };
+    }
     if (landmark.kind === 'hive_pad') {
       const idx = landmark.hiveIndex ?? 0;
       if (save.hive.claimedHiveIndex === null) {
@@ -537,6 +635,22 @@ export class GameEngine {
       };
     }
     if (landmark.kind === 'portal') {
+      if (landmark.subPlaceId) {
+        const access = checkSubPlaceAccess(
+          landmark.subPlaceId,
+          save.hive.bees.length,
+          save.progression.badges,
+          save.inventory.items,
+        );
+        return {
+          landmarkId: landmark.id,
+          kind: landmark.kind,
+          title: landmark.title,
+          actionText: access.allowed
+            ? `Enter ${access.subPlace.name}`
+            : `Locked (${access.subPlace.name})`,
+        };
+      }
       return {
         landmarkId: landmark.id,
         kind: landmark.kind,
@@ -551,6 +665,14 @@ export class GameEngine {
         kind: landmark.kind,
         title: landmark.title,
         actionText: `Inspect ${req}-Bee Gate`,
+      };
+    }
+    if (landmark.kind === 'landmark') {
+      return {
+        landmarkId: landmark.id,
+        kind: landmark.kind,
+        title: landmark.title,
+        actionText: `Inspect ${landmark.title}`,
       };
     }
     return null;
@@ -728,12 +850,32 @@ export class GameEngine {
         body: `${landmark.title} oversees quests and upgrades in this wing of the mountain.`,
         openDrawerTab: 'quests',
       };
+    } else if (landmark.kind === 'sub_place_return') {
+      notice = this.exitSubPlace(false);
     } else if (landmark.kind === 'portal') {
-      this.audio.playUiClick(1.15);
-      notice = {
-        title: landmark.title,
-        body: 'Leads to separate instanced fields off the main overworld (coming in later stages).',
-      };
+      if (landmark.subPlaceId) {
+        const access = checkSubPlaceAccess(
+          landmark.subPlaceId,
+          save.hive.bees.length,
+          save.progression.badges,
+          save.inventory.items,
+        );
+        if (!access.allowed) {
+          this.audio.playUiClick(0.75);
+          notice = {
+            title: `${landmark.title} — Locked`,
+            body: access.reason ?? `Cannot enter ${access.subPlace.name} yet.`,
+          };
+        } else {
+          notice = this.enterSubPlace(landmark.subPlaceId);
+        }
+      } else {
+        this.audio.playUiClick(1.15);
+        notice = {
+          title: landmark.title,
+          body: 'Leads to separate instanced fields off the main overworld.',
+        };
+      }
     } else if (landmark.kind === 'ticket_tent') {
       this.audio.playUiClick(1.08);
       notice = {
@@ -760,6 +902,20 @@ export class GameEngine {
           ? `You have ${currentBeeCount} Bees. This gate is unlocked; you may pass.`
           : `Requires ${req} Bees in your Hive. Current: ${currentBeeCount}/${req}. Add ${req - currentBeeCount} more Bee(s) to unlock this passage.`,
       };
+    } else if (landmark.kind === 'landmark') {
+      this.audio.playUiClick(1.04);
+      const ref = getLandmarkReference(landmark.referenceId ?? landmark.id);
+      const notes = ref
+        ? `${ref.name} — ${ref.category}, facing ${ref.orientation}. Requires ${ref.required_bees} Bees.`
+        : `Canonical ${landmark.title} landmark.`;
+      const provenance =
+        landmark.isPlaceholderVolume || landmark.coordinateStatus === 'estimated'
+          ? ` [Estimated placement — ${landmark.confidenceLevel ?? 'medium'} confidence placeholder]`
+          : '';
+      notice = {
+        title: landmark.title,
+        body: `${notes}${provenance}`,
+      };
     }
 
     if (notice) {
@@ -785,6 +941,7 @@ export class GameEngine {
       const flowerMetrics = this.worldEnvironment.getFlowerRendererMetrics();
       document.body.dataset.state = this.gameState;
       document.body.dataset.zone = this.currentZoneName;
+      document.body.dataset.subPlace = this.activeSubPlace ?? 'overworld';
       document.body.dataset.hive =
         claimedHiveIndex === null ? 'unclaimed' : String(claimedHiveIndex + 1);
       document.body.dataset.player = `${this.playerState.x.toFixed(2)},${this.playerState.y.toFixed(2)},${this.playerState.z.toFixed(2)}`;
@@ -864,14 +1021,19 @@ export class GameEngine {
   }
 
   public respawnPlayerNow(): void {
-    const spawn = this.saveManager.getState().player.spawnPosition;
-    respawnPlayer(this.playerState, spawn.x, spawn.z);
-    this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
-    this.nearbyLandmark = findNearestInteractiveLandmark(
-      this.playerState.x,
-      this.playerState.y,
-      this.playerState.z,
-    );
+    if (this.activeSubPlace !== null) {
+      this.exitSubPlace(true);
+    } else {
+      const spawn = this.saveManager.getState().player.spawnPosition;
+      respawnPlayer(this.playerState, spawn.x, spawn.z);
+      this.currentZoneName = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
+      this.nearbyLandmark = findNearestInteractiveLandmark(
+        this.playerState.x,
+        this.playerState.y,
+        this.playerState.z,
+      );
+      this.audio.playRespawn();
+    }
     this.playerCharacter.sync(
       this.playerState,
       { ..._idleEvents, justRespawned: true },
@@ -879,7 +1041,6 @@ export class GameEngine {
       this.simElapsed,
     );
     this.followCam.targetYaw = 0;
-    this.audio.playRespawn();
     this.syncBodyState();
     this.emitSnapshot();
     if (this.gameState === 'paused') {
@@ -888,11 +1049,16 @@ export class GameEngine {
   }
 
   public saveProgress(): boolean {
+    // Protect save integrity: when inside an isolated sub-place stub room, persist the main-mountain return anchor
+    const savePos =
+      this.activeSubPlace !== null && this.subPlaceReturnAnchor
+        ? this.subPlaceReturnAnchor
+        : this.playerState;
     this.saveManager.update((draft) => {
       draft.player.position = {
-        x: Number(this.playerState.x.toFixed(2)),
-        y: Number(this.playerState.y.toFixed(2)),
-        z: Number(this.playerState.z.toFixed(2)),
+        x: Number(savePos.x.toFixed(2)),
+        y: Number(savePos.y.toFixed(2)),
+        z: Number(savePos.z.toFixed(2)),
       };
     });
     const ok = this.saveManager.save();
@@ -904,6 +1070,11 @@ export class GameEngine {
   }
 
   public resetProgress(): void {
+    if (this.activeSubPlace !== null) {
+      this.activeSubPlace = null;
+      this.subPlaceReturnAnchor = null;
+      this.worldEnvironment.setActiveSubPlace(null, this.scene);
+    }
     const fresh = this.saveManager.reset();
     respawnPlayer(
       this.playerState,
@@ -964,6 +1135,9 @@ export class GameEngine {
     }
     if (this.verificationCamMode === 'topdown' && this.gameState === 'playing') {
       // High overhead orthographic-like view spanning the 1:1 stud overworld bounds
+      if (this.scene.fog !== null) {
+        this.scene.fog = null;
+      }
       this.camera.position.set(60.0, 1280.0, -320.0);
       _titleLookTarget.set(60.0, 0.0, -320.5);
       this.camera.lookAt(_titleLookTarget);
@@ -971,13 +1145,13 @@ export class GameEngine {
     }
 
     if (this.gameState === 'title') {
-      // Frame the Starter Plaza cleanly in front of the Six-Hive Row (north of Z = +7.5)
-      // while keeping azure sky open in upper-left behind Title & Play CTA
+      // Frame the 1:1 stud Starter Plaza cleanly in front of the Six-Hive Row looking uphill
+      // across Basic Egg Shop, Dandelion, Mushroom, 5-Bee Gate, and the Mountain Top summit
       const isPortrait = this.camera.aspect < 1;
       const sway = Math.sin(this.simElapsed * 0.22);
-      const camX = (isPortrait ? 14.0 : 28.0) + sway * 5.0;
-      const camY = isPortrait ? 22.0 : 18.0;
-      const camZ = (isPortrait ? -4.0 : -6.0) + Math.cos(this.simElapsed * 0.18) * 2.5;
+      const camX = (isPortrait ? 16.0 : 30.0) + sway * 6.0;
+      const camY = isPortrait ? 28.0 : 25.0;
+      const camZ = (isPortrait ? -4.0 : -6.0) + Math.cos(this.simElapsed * 0.18) * 3.0;
 
       this.camera.position.set(
         dampValue(this.camera.position.x, camX, dt >= 1 ? 100 : 3.2, dt),
@@ -985,9 +1159,9 @@ export class GameEngine {
         dampValue(this.camera.position.z, camZ, dt >= 1 ? 100 : 3.2, dt),
       );
       _titleLookTarget.set(
-        isPortrait ? 6.0 : 4.0,
-        isPortrait ? 10.0 : 9.0,
-        isPortrait ? -82.0 : -90.0,
+        isPortrait ? 6.0 : 6.0,
+        isPortrait ? 14.0 : 12.0,
+        isPortrait ? -115.0 : -125.0,
       );
       this.camera.lookAt(_titleLookTarget);
       return;
@@ -1089,22 +1263,97 @@ export class GameEngine {
         }
 
         const axes = this.input.getMoveAxes();
-        const spawn = this.saveManager.getState().player.spawnPosition;
-        const events = stepPlayerPhysics(
-          this.playerState,
-          {
-            forward: axes.forward,
-            right: axes.right,
-            cameraYaw: this.followCam.currentYaw,
-            jumpPressed: this.input.consumeJumpPressed(),
-            jumpHeld: this.input.isJumpHeld(),
-            respawnPressed: this.input.consumeRespawnPressed(),
-          },
-          dt,
-          spawn.x,
-          spawn.z,
-          this.saveManager.getState().hive.bees.length,
-        );
+        const respawnPressed = this.input.consumeRespawnPressed();
+        const moveInput = {
+          forward: axes.forward,
+          right: axes.right,
+          cameraYaw: this.followCam.currentYaw,
+          jumpPressed: this.input.consumeJumpPressed(),
+          jumpHeld: this.input.isJumpHeld(),
+          respawnPressed,
+        };
+
+        let events: PlayerStepEvents;
+        let snapshotDirty = false;
+
+        if (this.activeSubPlace !== null) {
+          const subDef = getSubPlaceDef(this.activeSubPlace);
+          if (respawnPressed) {
+            const exitNotice = this.exitSubPlace(false);
+            if (exitNotice) {
+              this.activeNotice = exitNotice;
+              this.noticeClearTimer = 4.5;
+            }
+            events = { ..._idleEvents, justRespawned: true };
+            snapshotDirty = true;
+          } else {
+            events = stepSubPlacePhysics(
+              this.playerState,
+              moveInput,
+              dt,
+              subDef.roomHalfExtent,
+            );
+            const ret = subDef.roomReturnPortal;
+            const distToExit = Math.hypot(
+              this.playerState.x - ret.x,
+              this.playerState.z - ret.z,
+            );
+            const nextNearby: InteractiveLandmarkDef | null =
+              distToExit <= subDef.roomReturnRadius
+                ? {
+                    id: 'sub_place_return',
+                    kind: 'sub_place_return',
+                    title: 'Return to Main Mountain',
+                    x: ret.x,
+                    y: ret.y,
+                    z: ret.z,
+                    radius: subDef.roomReturnRadius,
+                  }
+                : null;
+            if (nextNearby?.id !== this.nearbyLandmark?.id) {
+              this.nearbyLandmark = nextNearby;
+              snapshotDirty = true;
+            }
+          }
+        } else {
+          const spawn = this.saveManager.getState().player.spawnPosition;
+          events = stepPlayerPhysics(
+            this.playerState,
+            moveInput,
+            dt,
+            spawn.x,
+            spawn.z,
+            this.saveManager.getState().hive.bees.length,
+          );
+
+          if (events.bouncedFromZone) {
+            this.activeNotice = {
+              title: `${events.bouncedFromZone} — Locked`,
+              body: `Requires ${events.bouncedRequiredBees ?? 5} Bees in your Hive. Returned to Starter Spawn.`,
+            };
+            this.noticeClearTimer = 4.5;
+            snapshotDirty = true;
+          }
+
+          const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
+          if (nextZone !== this.currentZoneName) {
+            this.currentZoneName = nextZone;
+            if (isFiveBeeZoneName(nextZone) && !this.checklist.reachedFiveBeeZone) {
+              this.checklist.reachedFiveBeeZone = true;
+            }
+            snapshotDirty = true;
+          }
+
+          const nextNearby = findNearestInteractiveLandmark(
+            this.playerState.x,
+            this.playerState.y,
+            this.playerState.z,
+          );
+          if (nextNearby?.id !== this.nearbyLandmark?.id) {
+            this.nearbyLandmark = nextNearby;
+            snapshotDirty = true;
+          }
+        }
 
         const stepSound = this.playerCharacter.sync(
           this.playerState,
@@ -1117,36 +1366,6 @@ export class GameEngine {
         if (events.justLanded) this.audio.playLand(events.landImpactSpeed);
         if (events.justRespawned) this.audio.playRespawn();
         if (stepSound) this.audio.playFootstep();
-
-        let snapshotDirty = false;
-
-        if (events.bouncedFromZone) {
-          this.activeNotice = {
-            title: `${events.bouncedFromZone} — Locked`,
-            body: `Requires ${events.bouncedRequiredBees ?? 5} Bees in your Hive. Returned to Starter Spawn.`,
-          };
-          this.noticeClearTimer = 4.5;
-          snapshotDirty = true;
-        }
-
-        const nextZone = getZoneNameAt(this.playerState.x, this.playerState.z, this.playerState.y);
-        if (nextZone !== this.currentZoneName) {
-          this.currentZoneName = nextZone;
-          if (nextZone === '5-Bee Zone' && !this.checklist.reachedFiveBeeZone) {
-            this.checklist.reachedFiveBeeZone = true;
-          }
-          snapshotDirty = true;
-        }
-
-        const nextNearby = findNearestInteractiveLandmark(
-          this.playerState.x,
-          this.playerState.y,
-          this.playerState.z,
-        );
-        if (nextNearby?.id !== this.nearbyLandmark?.id) {
-          this.nearbyLandmark = nextNearby;
-          snapshotDirty = true;
-        }
 
         if (this.input.consumeInteractPressed() && this.nearbyLandmark) {
           this.triggerNearbyInteraction();

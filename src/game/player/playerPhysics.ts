@@ -459,3 +459,114 @@ export function stepPlayerPhysics(
 
   return events;
 }
+
+/**
+ * Isolated flat-floor bounded physics for Stage 5 sub-place stub rooms
+ * (`hive_hub_sub`, `retro_swarm_sub`, `gummy_lair_sub`). Keeps player strictly inside
+ * `[-roomHalfExtent + radius, +roomHalfExtent - radius]` on `Y = 0` without triggering
+ * overworld cliffs, overhangs, or mountain anti-bypass bouncebacks.
+ */
+export function stepSubPlacePhysics(
+  state: PlayerPhysicsState,
+  input: PlayerMoveInput,
+  dt: number,
+  roomHalfExtent: number,
+): PlayerStepEvents {
+  const events: PlayerStepEvents = {
+    justJumped: false,
+    justLanded: false,
+    landImpactSpeed: 0,
+    justRespawned: false,
+    bouncedFromZone: null,
+    bouncedRequiredBees: null,
+    horizontalSpeed: 0,
+    distanceMoved: 0,
+  };
+
+  if (dt <= 0) {
+    return events;
+  }
+
+  if (state.grounded) {
+    state.coyoteTimer = PLAYER_PHYSICS_CONFIG.coyoteDuration;
+    state.cannonBallistic = false;
+  } else {
+    state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
+  }
+
+  if (input.jumpPressed) {
+    state.jumpBufferTimer = PLAYER_PHYSICS_CONFIG.jumpBufferDuration;
+  } else {
+    state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
+  }
+
+  const wish = computeCameraRelativeWishDir(
+    input.forward,
+    input.right,
+    input.cameraYaw,
+  );
+  const hasWish = wish.x !== 0 || wish.z !== 0;
+
+  const targetVx = wish.x * PLAYER_PHYSICS_CONFIG.moveSpeed;
+  const targetVz = wish.z * PLAYER_PHYSICS_CONFIG.moveSpeed;
+  const accel = state.grounded
+    ? PLAYER_PHYSICS_CONFIG.groundAccel
+    : hasWish
+      ? PLAYER_PHYSICS_CONFIG.airAccel
+      : 0.75;
+  const blend = 1 - Math.exp(-accel * dt);
+  state.vx += (targetVx - state.vx) * blend;
+  state.vz += (targetVz - state.vz) * blend;
+  if (Math.hypot(state.vx, state.vz) < 0.08 && !hasWish) {
+    state.vx = 0;
+    state.vz = 0;
+  }
+
+  if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
+    state.vy = PLAYER_PHYSICS_CONFIG.jumpVelocity;
+    state.grounded = false;
+    state.coyoteTimer = 0;
+    state.jumpBufferTimer = 0;
+    events.justJumped = true;
+  }
+
+  if (!input.jumpHeld && state.vy > 12.0 && state.vy < 52.0) {
+    state.vy *= PLAYER_PHYSICS_CONFIG.jumpCutMultiplier;
+  }
+
+  const startX = state.x;
+  const startZ = state.z;
+  const limit = Math.max(2.0, roomHalfExtent - PLAYER_PHYSICS_CONFIG.radius - 1.0);
+  state.x = Math.max(-limit, Math.min(limit, state.x + state.vx * dt));
+  state.z = Math.max(-limit, Math.min(limit, state.z + state.vz * dt));
+
+  const wasGrounded = state.grounded;
+  state.vy += PLAYER_PHYSICS_CONFIG.gravity * dt;
+  state.y += state.vy * dt;
+  if (state.y <= 0) {
+    if (!wasGrounded && state.vy < -8.0) {
+      events.justLanded = true;
+      events.landImpactSpeed = Math.abs(state.vy);
+    }
+    state.y = 0;
+    state.vy = 0;
+    state.grounded = true;
+  } else {
+    state.grounded = false;
+  }
+
+  const distMoved = Math.hypot(state.x - startX, state.z - startZ);
+  events.distanceMoved = distMoved;
+  events.horizontalSpeed = distMoved / dt;
+  if (state.grounded) {
+    state.gaitDistance += distMoved;
+  }
+
+  if (Math.hypot(wish.x, wish.z) > 0.1) {
+    const desiredYaw = Math.atan2(wish.x, wish.z);
+    const deltaAngle = shortestAngleDelta(state.facingYaw, desiredYaw);
+    state.facingYaw += deltaAngle * (1 - Math.exp(-13 * dt));
+  }
+
+  return events;
+}

@@ -355,6 +355,10 @@ export class FlowerFieldRenderer {
     return updated;
   }
 
+  public setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
   public getMetrics(): FlowerRendererMetrics {
     return {
       totalInstances: this.totalInstances,

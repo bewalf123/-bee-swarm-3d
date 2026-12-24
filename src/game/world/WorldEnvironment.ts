@@ -26,8 +26,15 @@ import {
 import {
   AnimatedBeeEntry,
   buildAllUpperZonesAndGates,
+  buildSubPlaceRoom,
 } from './worldLandmarksUpper';
+import { getLandmarkReference } from '../../data/worldReferenceLoader';
 import { OVERWORLD_FIELD_CATALOG } from '../../data/fieldCatalog';
+import {
+  SUB_PLACE_DEFS,
+  getSubPlaceDef,
+  type SubPlaceId,
+} from './worldSubPlaces';
 import {
   ALL_FIELD_PROP_EXCLUSIONS,
   FlowerFieldSystem,
@@ -72,6 +79,9 @@ function createSkyGradientTexture(): THREE.CanvasTexture {
 
 export class WorldEnvironment {
   public readonly root = new THREE.Group();
+  private readonly lightingRoot = new THREE.Group();
+  private readonly subPlaceGroups = new Map<SubPlaceId, THREE.Group>();
+  private activeSubPlace: SubPlaceId | null = null;
   private readonly bag: ProceduralAssetBag = {
     geometries: [],
     materials: [],
@@ -88,6 +98,7 @@ export class WorldEnvironment {
   private readonly sunLightOffset = new THREE.Vector3(240, 420, 260);
   private readonly bubbles: BubbleParticle[] = [];
   private blackBearGroup: THREE.Group | null = null;
+  private blackBearBaseY = 1.0;
   private claimedHiveIndex: number | null = null;
   private unclaimedHexTexture: THREE.CanvasTexture | null = null;
   private claimedHexTexture: THREE.CanvasTexture | null = null;
@@ -120,10 +131,10 @@ export class WorldEnvironment {
     this.bag.materials.push(skyMat);
     this.root.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce (dynamic 1:1 stud shadow frustum)
+    // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce (shared across overworld & isolated sub-places)
     const hemiLight = new THREE.HemisphereLight(0xa8e0ff, 0x4ca638, 0.78);
     hemiLight.position.set(0, 420, 0);
-    this.root.add(hemiLight);
+    this.lightingRoot.add(hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff5d6, 1.32);
     this.sunLight.position.copy(this.sunLightOffset);
@@ -141,12 +152,12 @@ export class WorldEnvironment {
       this.sunLight.shadow.bias = -0.0005;
       this.sunLight.shadow.normalBias = 0.08;
     }
-    this.root.add(this.sunLight);
-    this.root.add(this.sunLight.target);
+    this.lightingRoot.add(this.sunLight);
+    this.lightingRoot.add(this.sunLight.target);
 
     const fillLight = new THREE.DirectionalLight(0xffe7a8, 0.28);
     fillLight.position.set(-280, 190, -220);
-    this.root.add(fillLight);
+    this.lightingRoot.add(fillLight);
 
     // 3. Flat vibrant lime-green square-tiled overworld meadow & outer perimeter cliffs
     const grassTex = createBssGrassTexture(maxAnisotropy);
@@ -191,12 +202,20 @@ export class WorldEnvironment {
     this.buildSkyClouds();
     this.root.add(this.cloudGroup);
 
-    // 11. Starter Companion Basic Bee hovering warmly off the player's right shoulder (1:1 stud scale)
+    // 11. Starter Companion Basic Bee hovering warmly off the player's right shoulder (shared across overworld & sub-places)
     this.companionBee = createCubeBeeMesh('basic', 1.35, castShadow, this.bag);
     this.companionBee.group.position.set(4.2, 5.2, -20.0);
-    this.root.add(this.companionBee.group);
+    this.lightingRoot.add(this.companionBee.group);
+
+    // 12. Stage 5 isolated sub-place stub scenes (hidden until player enters portal)
+    for (const subPlace of SUB_PLACE_DEFS) {
+      const room = buildSubPlaceRoom(subPlace, this.bag, castShadow);
+      this.subPlaceGroups.set(subPlace.id, room);
+      scene.add(room);
+    }
 
     this.setClaimedHive(initialClaimedHiveIndex);
+    scene.add(this.lightingRoot);
     scene.add(this.root);
   }
 
@@ -653,48 +672,42 @@ export class WorldEnvironment {
   }
 
   private buildSteppingStones(): void {
-    // Calibrated dark-grey stepping stones connecting Hive Row (Z=6.8) -> Spawn (0,0) -> Dandelion, Sunflower, Noob Shop, Yellow Ramp
+    // Canonical 1:1 Roblox stud stepping stones connecting Six-Hive Row (Z=0), Spawn (0,-20),
+    // Basic Egg Shop (-38.8,-88.6), Dandelion, Sunflower, Black Bear (-160,-32), Honey Dispenser (143,-12), and Noob Shop (184,-38).
     const stones: [number, number, number, number, number][] = [
-      // Hive Promenade (Z = +3.2)
-      [-15, 3.2, 2.8, 1.3, 0],
-      [-12, 3.2, 2.2, 1.3, 0],
-      [-9, 3.2, 2.8, 1.3, 0],
-      [-6, 3.2, 2.2, 1.3, 0],
-      [-3, 3.2, 2.6, 1.3, 0],
-      [0, 3.2, 2.8, 1.4, 0],
-      [3, 3.2, 2.6, 1.3, 0],
-      [6, 3.2, 2.2, 1.3, 0],
-      [9, 3.2, 2.8, 1.3, 0],
-      [12, 3.2, 2.2, 1.3, 0],
-      [15, 3.2, 2.8, 1.3, 0],
-      // Spawn hub (0, 0) northward around West side of Dandelion into Mushroom & Yellow 0->5 Ramp
-      [0, 0.2, 3.4, 1.8, 0],
-      [-3.5, -2.5, 2.4, 1.4, 0],
-      [-3.8, -5.2, 2.2, 1.4, 0],
-      [-3.8, -8.2, 2.2, 1.4, 0],
-      [-3.8, -11.5, 2.2, 1.4, 0],
-      [-3.8, -15.0, 2.2, 1.4, 0],
-      [-2.0, -18.5, 2.4, 1.4, 0],
-      [1.8, -19.2, 2.4, 1.4, 0],
-      [5.8, -19.2, 2.4, 1.4, 0],
-      [10.0, -19.2, 2.4, 1.4, 0],
-      [14.8, -19.5, 2.8, 1.5, 0],
-      // West stepping stones toward Black Bear, Red Cannon & Sunflower
-      [-6.5, 0.5, 2.2, 1.3, 0],
-      [-10.2, 0.2, 2.2, 1.3, 0],
-      [-14.2, -0.2, 2.2, 1.3, 0],
-      [-18.2, -0.4, 2.2, 1.3, 0],
-      [-21.5, -0.6, 2.2, 1.3, 0],
-      // East stepping stones toward Noob Shop & Honey Dispenser
-      [4.2, 0.4, 2.4, 1.3, 0],
-      [8.2, 0.4, 2.4, 1.3, 0],
-      [12.2, 0.4, 2.4, 1.3, 0],
-      [16.2, 0.4, 2.4, 1.3, 0],
-      [20.2, 0.4, 2.4, 1.3, 0],
-      [24.0, 0.4, 2.6, 1.4, 0],
+      // Hive Promenade along Z = -12
+      [-90, -12, 11.0, 5.0, 0],
+      [-72, -12, 11.0, 5.0, 0],
+      [-54, -12, 11.0, 5.0, 0],
+      [-36, -12, 11.0, 5.0, 0],
+      [-18, -12, 11.0, 5.0, 0],
+      [0, -12, 12.0, 5.2, 0],
+      [18, -12, 11.0, 5.0, 0],
+      [36, -12, 11.0, 5.0, 0],
+      [54, -12, 11.0, 5.0, 0],
+      [72, -12, 11.0, 5.0, 0],
+      [90, -12, 11.0, 5.0, 0],
+      // Northward corridor from Spawn (0, -20) toward Basic Egg Shop (-38.8, -88.6) and Mushroom
+      [0, -24, 12.0, 6.0, 0],
+      [-12, -38, 10.0, 5.5, 0],
+      [-24, -52, 10.0, 5.5, 0],
+      [-34, -68, 10.0, 5.5, 0],
+      [-38, -110, 10.0, 5.5, 0],
+      [-36, -132, 10.0, 5.5, 0],
+      [-24, -152, 10.0, 5.5, 0],
+      [-6, -162, 10.0, 5.5, 0],
+      // West stepping stones toward Black Bear (-160.1, -32.3) & Red Cannon ramp
+      [-108, -18, 10.0, 5.0, 0],
+      [-124, -22, 10.0, 5.0, 0],
+      [-140, -28, 10.0, 5.0, 0],
+      // East stepping stones toward Leaderboard (122,-22), Honey Dispenser (142.8,-12.4) & Noob Shop (184,-38)
+      [108, -16, 10.0, 5.0, 0],
+      [124, -14, 10.0, 5.0, 0],
+      [142, -26, 10.0, 5.0, 0],
+      [152, -36, 10.0, 5.0, 0],
     ];
 
-    const stoneGeo = new THREE.BoxGeometry(1, 0.08, 1);
+    const stoneGeo = new THREE.BoxGeometry(1, 0.22, 1);
     const stoneMat = new THREE.MeshStandardMaterial({
       color: 0x5c6066,
       roughness: 0.88,
@@ -707,7 +720,7 @@ export class WorldEnvironment {
     mesh.receiveShadow = true;
 
     stones.forEach(([x, z, sx, sz, rotY], i) => {
-      _dummy.position.set(x, 0.045, z);
+      _dummy.position.set(x, 0.12, z);
       _dummy.rotation.set(0, rotY, 0);
       _dummy.scale.set(sx, 1, sz);
       _dummy.updateMatrix();
@@ -1277,171 +1290,164 @@ export class WorldEnvironment {
   }
 
   /**
-   * Re-aligned Starter Zone buildings:
-   * - Noob Shop (East side, facing West) + Rooftop Star Hall (+7.5)
-   * - Honey Dispenser
-   * - Blue HQ dropped to Y = 0 at East end of Blue Flower Field + Bubble Wand + Bucko Bee + Bubbles
-   * - Mother Bear's Red-and-White Striped Tent & Treat Shop
-   * - Basic Egg Shop / Instant Converter
-   * - King Beetle Door
+   * Canonical 1:1 Roblox stud Starter Zone buildings bound directly to `WORLD_REFERENCE`:
+   * - Noob Shop (184, 0.6, -38) inside `star_hall_overhang` + Star Hall (184, 24, -38) on roof
+   * - Honey Dispenser (142.8, 1.0, -12.4)
+   * - Traveling Bear Platform (132, 10, 39) & Lava Obby / Demon Mask entrance (165, 2, 15)
+   * - Blue HQ (390, 0, -234) + Bubble Wand + Bucko Bee + rising cyan bubbles
+   * - Mother Bear's Striped Tent & Treat Shop (-160, 0, -145)
+   * - Basic Egg Shop (-38.8, 0.6, -88.6) centered in the 66-stud Sunflower–Dandelion corridor
+   * - King Beetle's Lair (316, -1, -192) green entrance walls & giant blue flower markers
    */
   private buildStarterZoneBuildings(castShadow: boolean): void {
+    const lmPos = (
+      id: string,
+      fallback: readonly [number, number, number],
+    ): readonly [number, number, number] => {
+      const c = getLandmarkReference(id)?.coordinates_threejs;
+      return c ? [c.x, c.y, c.z] : fallback;
+    };
+
     // -----------------------------------------------------------------------
-    // 1. NOOB SHOP + ROOFTOP STAR HALL (X[27..43], Z[-4.2..5.4], facing West)
+    // 1. NOOB SHOP (184, 0.6, -38) + ROOFTOP STAR HALL (184, 24, -38)
+    //    Fits inside `star_hall_overhang` (X[156..212], Z[-62..-14], floorY=0.6, roofY=24)
     // -----------------------------------------------------------------------
-    const shopGroup = new THREE.Group();
-    shopGroup.position.set(35.0, 0, 0.6);
-    shopGroup.rotation.y = -Math.PI / 2;
+    const [noobX, noobY, noobZ] = lmPos('noob_shop', [184.0, 0.6, -38.0]);
+    const [starX, starY, starZ] = lmPos('star_hall', [184.0, 24.0, -38.0]);
 
     const oliveMat = new THREE.MeshStandardMaterial({ color: 0x3f4f33, roughness: 0.78 });
-    const interiorMat = new THREE.MeshStandardMaterial({ color: 0x7c4627, roughness: 0.85 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x4c5942,
-      roughness: 0.16,
-      transparent: true,
-      opacity: 0.45,
-    });
     const doormatMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.85 });
-    const signTex = createSignTexture('Shop', '#3f4f33', '#f4f6f2', 320, 128, 86);
-    this.bag.textures.push(signTex);
+    const signTex = createSignTexture('Noob Shop', '#3f4f33', '#f4f6f2', 320, 128, 60);
+    const starSignTex = createSignTexture('Star Hall', '#1e293b', '#facc15', 320, 96, 54);
+    this.bag.textures.push(signTex, starSignTex);
     const signMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: signTex });
+    const starSignMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: starSignTex });
     const starWallMat = new THREE.MeshStandardMaterial({ color: 0x383e4a, roughness: 0.52 });
     const starGoldMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0xca8a04,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.3,
       roughness: 0.35,
     });
-    this.bag.materials.push(
-      oliveMat,
-      interiorMat,
-      glassMat,
-      doormatMat,
-      signMat,
-      starWallMat,
-      starGoldMat,
-    );
+    this.bag.materials.push(oliveMat, doormatMat, signMat, starSignMat, starWallMat, starGoldMat);
 
-    const floorGeo = new THREE.BoxGeometry(9.6, 0.25, 15.6);
-    const roofGeo = new THREE.BoxGeometry(9.8, 0.75, 15.8);
-    const backWallGeo = new THREE.BoxGeometry(9.6, 6.8, 0.6);
-    const sideWallGeo = new THREE.BoxGeometry(0.6, 6.8, 15.4);
-    const fasciaGeo = new THREE.BoxGeometry(9.6, 2.0, 0.65);
-    const pillarGeo = new THREE.BoxGeometry(0.45, 7.0, 0.55);
-    const topGlassGeo = new THREE.BoxGeometry(8.6, 1.85, 0.16);
-    const botGlassGeo = new THREE.BoxGeometry(2.5, 2.4, 0.16);
-    const doormatGeo = new THREE.BoxGeometry(2.6, 0.08, 1.5);
-    const starBodyGeo = new THREE.BoxGeometry(8.2, 4.8, 11.4);
-    const starCrestGeo = new THREE.OctahedronGeometry(1.4, 0);
-    this.bag.geometries.push(
-      floorGeo,
-      roofGeo,
-      backWallGeo,
-      sideWallGeo,
-      fasciaGeo,
-      pillarGeo,
-      topGlassGeo,
-      botGlassGeo,
-      doormatGeo,
-      starBodyGeo,
-      starCrestGeo,
-    );
+    const fasciaGeo = new THREE.BoxGeometry(1.2, 4.2, 22.0);
+    const doormatGeo = new THREE.BoxGeometry(5.5, 0.16, 10.0);
+    const starTempleGeo = new THREE.BoxGeometry(22.0, 11.0, 24.0);
+    const starCrestGeo = new THREE.OctahedronGeometry(3.8, 0);
+    const starSignGeo = new THREE.BoxGeometry(1.0, 3.2, 14.0);
+    this.bag.geometries.push(fasciaGeo, doormatGeo, starTempleGeo, starCrestGeo, starSignGeo);
 
-    const floor = new THREE.Mesh(floorGeo, interiorMat);
-    floor.position.set(0, 0.12, 0);
-    const roof = new THREE.Mesh(roofGeo, oliveMat);
-    roof.position.set(0, 7.1, 0);
-    roof.castShadow = castShadow;
-    const backWall = new THREE.Mesh(backWallGeo, oliveMat);
-    backWall.position.set(0, 3.5, -7.5);
-    const leftWall = new THREE.Mesh(sideWallGeo, oliveMat);
-    leftWall.position.set(-4.5, 3.5, 0);
-    const rightWall = new THREE.Mesh(sideWallGeo, oliveMat);
-    rightWall.position.set(4.5, 3.5, 0);
-
+    // West-facing Noob Shop entrance banner & doormat (leaves interior walkable!)
     const fascia = new THREE.Mesh(fasciaGeo, [
       oliveMat,
-      oliveMat,
-      oliveMat,
-      oliveMat,
       signMat,
       oliveMat,
+      oliveMat,
+      oliveMat,
+      oliveMat,
     ]);
-    fascia.position.set(0, 3.6, 7.5);
-    for (const mx of [-4.5, -1.45, 1.45, 4.5]) {
-      const m = new THREE.Mesh(pillarGeo, oliveMat);
-      m.position.set(mx, 3.5, 7.5);
-      shopGroup.add(m);
-    }
-    const topGlass = new THREE.Mesh(topGlassGeo, glassMat);
-    topGlass.position.set(0, 5.55, 7.5);
-    const leftGlass = new THREE.Mesh(botGlassGeo, glassMat);
-    leftGlass.position.set(-3.0, 1.35, 7.5);
-    const rightGlass = new THREE.Mesh(botGlassGeo, glassMat);
-    rightGlass.position.set(3.0, 1.35, 7.5);
+    fascia.position.set(156.2, 16.0, noobZ);
     const doormat = new THREE.Mesh(doormatGeo, doormatMat);
-    doormat.position.set(0, 0.05, 8.2);
+    doormat.position.set(154.0, 0.68, noobZ);
+    const noobBear = createBlockyBearMesh('noob', 1.65, castShadow, this.bag);
+    noobBear.position.set(noobX + 6.0, noobY, noobZ);
+    noobBear.rotation.y = -Math.PI * 0.5;
+    this.root.add(fascia, doormat, noobBear);
 
-    const noobBear = createBlockyBearMesh('noob', 0.92, false, this.bag);
-    noobBear.position.set(2.0, 0.24, 3.6);
-
-    // Rooftop Star Hall crowning Noob Shop at Y = +7.5
-    const starHall = new THREE.Mesh(starBodyGeo, starWallMat);
-    starHall.position.set(0, 9.8, -1.2);
+    // Star Hall temple crowning the Y = +24 roof deck directly above Noob Shop
+    const starHall = new THREE.Mesh(starTempleGeo, starWallMat);
+    starHall.position.set(starX + 6.0, starY + 5.5, starZ);
+    starHall.castShadow = castShadow;
+    starHall.receiveShadow = true;
     const starCrest = new THREE.Mesh(starCrestGeo, starGoldMat);
-    starCrest.position.set(0, 13.0, 4.5);
+    starCrest.position.set(starX - 6.0, starY + 13.8, starZ);
+    const starSign = new THREE.Mesh(starSignGeo, [
+      starWallMat,
+      starSignMat,
+      starWallMat,
+      starWallMat,
+      starWallMat,
+      starWallMat,
+    ]);
+    starSign.position.set(starX - 5.2, starY + 7.2, starZ);
+    this.root.add(starHall, starCrest, starSign);
 
-    shopGroup.add(
-      floor,
-      roof,
-      backWall,
-      leftWall,
-      rightWall,
-      fascia,
-      topGlass,
-      leftGlass,
-      rightGlass,
-      doormat,
-      noobBear,
-      starHall,
-      starCrest,
-    );
-    this.root.add(shopGroup);
-
-    // Honey Dispenser right beside Noob Shop SW corner (+24.2, 0, +4.4)
+    // -----------------------------------------------------------------------
+    // 2. HONEY DISPENSER (142.8, 1.0, -12.4) & LAVA OBBY / TRAVELING BEAR PAD
+    // -----------------------------------------------------------------------
+    const [hdX, hdY, hdZ] = lmPos('honey_dispenser', [142.8, 1.0, -12.4]);
     const dispGroup = new THREE.Group();
-    dispGroup.position.set(24.2, 0, 4.4);
+    dispGroup.position.set(hdX, hdY - 1.0, hdZ);
     const dispBaseMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.65 });
     const dispJarMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
     const greenRingMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.5 });
     const whitePadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
     this.bag.materials.push(dispBaseMat, dispJarMat, greenRingMat, whitePadMat);
 
-    const baseGeo = new THREE.BoxGeometry(1.8, 1.5, 1.8);
-    const jarGeo = new THREE.CylinderGeometry(1.05, 1.05, 1.75, 14);
-    const lidGeo = new THREE.CylinderGeometry(1.18, 1.18, 0.36, 14);
-    const padRingGeo = new THREE.CylinderGeometry(1.45, 1.5, 0.12, 18);
-    const padInnerGeo = new THREE.CylinderGeometry(1.15, 1.18, 0.15, 18);
+    const baseGeo = new THREE.BoxGeometry(5.2, 4.2, 5.2);
+    const jarGeo = new THREE.CylinderGeometry(3.0, 3.0, 5.0, 16);
+    const lidGeo = new THREE.CylinderGeometry(3.35, 3.35, 0.9, 16);
+    const padRingGeo = new THREE.CylinderGeometry(4.0, 4.2, 0.28, 20);
+    const padInnerGeo = new THREE.CylinderGeometry(3.1, 3.2, 0.35, 20);
     this.bag.geometries.push(baseGeo, jarGeo, lidGeo, padRingGeo, padInnerGeo);
 
     const dBase = new THREE.Mesh(baseGeo, dispBaseMat);
-    dBase.position.y = 0.75;
+    dBase.position.y = 2.1;
+    dBase.castShadow = castShadow;
     const dJar = new THREE.Mesh(jarGeo, dispJarMat);
-    dJar.position.y = 2.35;
+    dJar.position.y = 6.7;
     const dLid = new THREE.Mesh(lidGeo, whitePadMat);
-    dLid.position.y = 3.35;
+    dLid.position.y = 9.5;
     const dRing = new THREE.Mesh(padRingGeo, greenRingMat);
-    dRing.position.set(-2.0, 0.06, 0);
+    dRing.position.set(-5.8, 0.14, 0);
     const dInner = new THREE.Mesh(padInnerGeo, whitePadMat);
-    dInner.position.set(-2.0, 0.08, 0);
+    dInner.position.set(-5.8, 0.18, 0);
     dispGroup.add(dBase, dJar, dLid, dRing, dInner);
     this.root.add(dispGroup);
 
+    // Legacy Traveling Bear Platform (132, 10, 39)
+    const [tbX, tbY, tbZ] = lmPos('traveling_bear_pad', [132.0, 10.0, 39.0]);
+    const tbPlatGeo = new THREE.BoxGeometry(16.0, tbY, 16.0);
+    const tbSignTex = createSignTexture('Event Pad', '#7c2d12', '#fef08a', 256, 64, 34);
+    this.bag.textures.push(tbSignTex);
+    const tbMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
+    const tbSignMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tbSignTex });
+    this.bag.materials.push(tbMat, tbSignMat);
+    const tbSignGeo = new THREE.BoxGeometry(9.0, 2.2, 0.4);
+    this.bag.geometries.push(tbPlatGeo, tbSignGeo);
+    const tbPlat = new THREE.Mesh(tbPlatGeo, tbMat);
+    tbPlat.position.set(tbX, tbY * 0.5, tbZ);
+    tbPlat.receiveShadow = true;
+    const tbSign = new THREE.Mesh(tbSignGeo, [tbMat, tbMat, tbMat, tbMat, tbSignMat, tbMat]);
+    tbSign.position.set(tbX, tbY + 3.2, tbZ - 7.5);
+    tbSign.rotation.y = Math.PI;
+    this.root.add(tbPlat, tbSign);
+
+    // Lava Obby & Demon Mask entrance behind Honey Dispenser / Noob Shop (165, 2, 15)
+    const [lavaX, lavaY, lavaZ] = lmPos('lava_obby_demon', [165.0, 2.0, 15.0]);
+    const lavaRockMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.9 });
+    const lavaGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.7,
+    });
+    this.bag.materials.push(lavaRockMat, lavaGlowMat);
+    const lavaArchGeo = new THREE.BoxGeometry(10.0, 9.5, 4.0);
+    const lavaCoreGeo = new THREE.BoxGeometry(6.2, 6.8, 4.4);
+    this.bag.geometries.push(lavaArchGeo, lavaCoreGeo);
+    const lavaArch = new THREE.Mesh(lavaArchGeo, lavaRockMat);
+    lavaArch.position.set(lavaX, lavaY + 2.75, lavaZ);
+    const lavaCore = new THREE.Mesh(lavaCoreGeo, lavaGlowMat);
+    lavaCore.position.set(lavaX, lavaY + 1.4, lavaZ);
+    this.root.add(lavaArch, lavaCore);
+
     // -----------------------------------------------------------------------
-    // 2. BLUE HQ AT Y = 0 AT EAST END OF BLUE FLOWER FIELD (X[59..84], Z[-39.6..-22.4])
+    // 3. BLUE HQ (390, 0, -234) + BUBBLE WAND + BUCKO BEE + RISING BUBBLES
     // -----------------------------------------------------------------------
+    const [bhqX, bhqY, bhqZ] = lmPos('blue_hq', [390.0, 0.0, -234.0]);
     const hqGroup = new THREE.Group();
-    hqGroup.position.set(70.5, 0, -31.0);
+    hqGroup.position.set(bhqX, bhqY, bhqZ);
     hqGroup.rotation.y = -Math.PI * 0.5;
 
     const blueGlassMat = new THREE.MeshStandardMaterial({
@@ -1452,23 +1458,24 @@ export class WorldEnvironment {
       opacity: 0.64,
     });
     const blueFrameMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45 });
-    const hqSignTex = createSignTexture('HQ', '#1d4ed8', '#ffffff', 160, 96, 64);
+    const hqSignTex = createSignTexture('Blue HQ', '#1d4ed8', '#ffffff', 220, 96, 52);
     this.bag.textures.push(hqSignTex);
     const hqSignMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: hqSignTex });
     this.bag.materials.push(blueGlassMat, blueFrameMat, hqSignMat);
 
-    const hqBodyGeo = new THREE.BoxGeometry(15.2, 6.0, 18.0);
-    const hqRoofGeo = new THREE.ConeGeometry(11.6, 5.2, 4);
+    const hqBodyGeo = new THREE.BoxGeometry(26.0, 15.0, 26.0);
+    const hqRoofGeo = new THREE.ConeGeometry(20.0, 9.5, 4);
     hqRoofGeo.rotateY(Math.PI / 4);
-    const hqSignGeo = new THREE.BoxGeometry(3.4, 1.6, 0.4);
-    const wandStemGeo = new THREE.CylinderGeometry(0.32, 0.32, 6.2, 10);
-    const wandRingGeo = new THREE.TorusGeometry(2.0, 0.32, 10, 20);
+    const hqSignGeo = new THREE.BoxGeometry(10.0, 3.4, 0.6);
+    const wandStemGeo = new THREE.CylinderGeometry(0.65, 0.65, 13.0, 10);
+    const wandRingGeo = new THREE.TorusGeometry(4.2, 0.65, 10, 20);
     this.bag.geometries.push(hqBodyGeo, hqRoofGeo, hqSignGeo, wandStemGeo, wandRingGeo);
 
     const hqBody = new THREE.Mesh(hqBodyGeo, blueGlassMat);
-    hqBody.position.y = 3.0;
+    hqBody.position.y = 7.5;
+    hqBody.castShadow = castShadow;
     const hqRoof = new THREE.Mesh(hqRoofGeo, blueGlassMat);
-    hqRoof.position.y = 8.6;
+    hqRoof.position.y = 19.8;
     const hqSign = new THREE.Mesh(hqSignGeo, [
       blueFrameMat,
       blueFrameMat,
@@ -1477,32 +1484,31 @@ export class WorldEnvironment {
       hqSignMat,
       blueFrameMat,
     ]);
-    hqSign.position.set(0, 5.2, 9.1);
+    hqSign.position.set(0, 11.2, 13.3);
 
     const wandGroup = new THREE.Group();
-    wandGroup.position.set(3.4, 8.6, 4.0);
+    wandGroup.position.set(6.5, 19.0, 6.5);
     wandGroup.rotation.z = -0.3;
     const wandStem = new THREE.Mesh(wandStemGeo, blueFrameMat);
-    wandStem.position.y = 2.8;
+    wandStem.position.y = 6.0;
     const wandRing = new THREE.Mesh(wandRingGeo, blueFrameMat);
-    wandRing.position.y = 7.1;
+    wandRing.position.y = 15.2;
     wandGroup.add(wandStem, wandRing);
 
-    const buckoRig = createCubeBeeMesh('bucko', 1.6, castShadow, this.bag);
-    buckoRig.group.position.set(-2.2, 11.4, 4.5);
+    const buckoRig = createCubeBeeMesh('bucko', 3.0, castShadow, this.bag);
+    buckoRig.group.position.set(-4.5, 25.0, 7.5);
     this.animatedBees.push({
       rig: buckoRig,
-      baseY: 11.4,
+      baseY: 25.0,
       phase: 1.4,
-      bobAmp: 0.32,
+      bobAmp: 0.6,
       flapSpeed: 14,
     });
-
     hqGroup.add(hqBody, hqRoof, hqSign, wandGroup, buckoRig.group);
     this.root.add(hqGroup);
 
-    // Rising cyan bubbles above Blue HQ (visible on far right of 4K panorama!)
-    const bubbleGeo = new THREE.SphereGeometry(0.48, 10, 8);
+    // Rising cyan bubbles above Blue HQ (390, 22..44, -234)
+    const bubbleGeo = new THREE.SphereGeometry(1.1, 10, 8);
     const bubbleMat = new THREE.MeshStandardMaterial({
       color: 0x7dd3fc,
       emissive: 0x38bdf8,
@@ -1515,14 +1521,14 @@ export class WorldEnvironment {
     this.bag.materials.push(bubbleMat);
     for (let i = 0; i < 8; i++) {
       const mesh = new THREE.Mesh(bubbleGeo, bubbleMat);
-      const bx = 66 + ((i * 2.4) % 8) - 4;
-      const bz = -31 + ((i * 1.9) % 6) - 3;
-      mesh.position.set(bx, 9 + i * 1.5, bz);
+      const bx = bhqX + ((i * 5.2) % 18) - 9;
+      const bz = bhqZ + ((i * 4.1) % 14) - 7;
+      mesh.position.set(bx, 22 + i * 2.6, bz);
       this.root.add(mesh);
       this.bubbles.push({
         mesh,
         baseX: bx,
-        baseY: 8.5,
+        baseY: 20.0,
         baseZ: bz,
         phase: i * 1.15,
         speed: 0.85 + (i % 3) * 0.25,
@@ -1530,8 +1536,9 @@ export class WorldEnvironment {
     }
 
     // -----------------------------------------------------------------------
-    // 3. MOTHER BEAR'S RED-AND-WHITE STRIPED TENT & TREAT SHOP (X[-25.8..-12.0], Z[-37.2..-31.0])
+    // 4. MOTHER BEAR'S RED-AND-WHITE STRIPED TENT & TREAT SHOP (-160, 0, -145)
     // -----------------------------------------------------------------------
+    const [mbX, mbY, mbZ] = lmPos('mother_bear', [-160.0, 0.0, -145.0]);
     const stripeTex = createStripedAwningTexture('#e13426', '#f8fafc', 12);
     this.bag.textures.push(stripeTex);
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: stripeTex, roughness: 0.65 });
@@ -1539,40 +1546,42 @@ export class WorldEnvironment {
     this.bag.materials.push(stripeMat, woodMat);
 
     const tentGroup = new THREE.Group();
-    tentGroup.position.set(-18.8, 0, -34.0);
-    const awningGeo = new THREE.BoxGeometry(13.6, 0.55, 6.2);
-    const poleGeo = new THREE.BoxGeometry(0.32, 4.0, 0.32);
-    const counterGeo = new THREE.BoxGeometry(8.5, 1.25, 1.4);
+    tentGroup.position.set(mbX - 2.0, mbY, mbZ);
+    const awningGeo = new THREE.BoxGeometry(19.0, 1.1, 15.0);
+    const poleGeo = new THREE.BoxGeometry(0.65, 9.2, 0.65);
+    const counterGeo = new THREE.BoxGeometry(11.0, 2.8, 2.8);
     this.bag.geometries.push(awningGeo, poleGeo, counterGeo);
 
     const awning = new THREE.Mesh(awningGeo, stripeMat);
-    awning.position.set(0, 4.15, 0);
-    awning.rotation.x = 0.22;
+    awning.position.set(0, 9.4, 0);
+    awning.rotation.x = 0.16;
     awning.castShadow = castShadow;
     tentGroup.add(awning);
 
     for (const [px, pz] of [
-      [-6.2, -2.5],
-      [6.2, -2.5],
-      [-6.2, 2.5],
-      [6.2, 2.5],
+      [-8.5, -6.2],
+      [8.5, -6.2],
+      [-8.5, 6.2],
+      [8.5, 6.2],
     ]) {
       const pole = new THREE.Mesh(poleGeo, woodMat);
-      pole.position.set(px, 2.0, pz);
+      pole.position.set(px, 4.6, pz);
       tentGroup.add(pole);
     }
     const treatCounter = new THREE.Mesh(counterGeo, woodMat);
-    treatCounter.position.set(1.2, 0.62, -1.2);
-    const motherBear = createBlockyBearMesh('mother', 1.15, castShadow, this.bag);
-    motherBear.position.set(-2.5, 0, 1.4);
+    treatCounter.position.set(0, 1.4, -3.5);
+    const motherBear = createBlockyBearMesh('mother', 1.65, castShadow, this.bag);
+    motherBear.position.set(2.0, 0, 2.5);
+    motherBear.rotation.y = Math.PI * 0.5;
     tentGroup.add(treatCounter, motherBear);
     this.root.add(tentGroup);
 
     // -----------------------------------------------------------------------
-    // 4. BASIC EGG SHOP & INSTANT CONVERTER (-7.0, 0, -9.9)
+    // 5. BASIC EGG SHOP (-38.8, 0.6, -88.6) IN 66-STUD SUNFLOWER–DANDELION CORRIDOR
     // -----------------------------------------------------------------------
+    const [eggX, eggY, eggZ] = lmPos('basic_egg_shop', [-38.8, 0.6, -88.6]);
     const eggGroup = new THREE.Group();
-    eggGroup.position.set(-7.0, 0, -9.9);
+    eggGroup.position.set(eggX, eggY - 0.6, eggZ);
     const kioskMat = new THREE.MeshStandardMaterial({ color: 0x8a6437, roughness: 0.78 });
     const kioskTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
     const eggMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.38 });
@@ -1581,9 +1590,9 @@ export class WorldEnvironment {
     const eggSignMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: eggSignTex });
     this.bag.materials.push(kioskMat, kioskTrimMat, eggMat, eggSignMat);
 
-    const kioskGeo = new THREE.BoxGeometry(3.4, 2.3, 2.6);
-    const kioskCapGeo = new THREE.BoxGeometry(3.7, 0.35, 2.9);
-    const eggGeo = new THREE.SphereGeometry(0.92, 14, 12);
+    const kioskGeo = new THREE.BoxGeometry(9.0, 6.2, 6.8);
+    const kioskCapGeo = new THREE.BoxGeometry(9.8, 0.9, 7.6);
+    const eggGeo = new THREE.SphereGeometry(2.6, 14, 12);
     eggGeo.scale(0.82, 1.18, 0.82);
     this.bag.geometries.push(kioskGeo, kioskCapGeo, eggGeo);
 
@@ -1595,65 +1604,100 @@ export class WorldEnvironment {
       eggSignMat,
       kioskMat,
     ]);
-    kiosk.position.y = 1.15;
+    kiosk.position.y = 3.1;
+    kiosk.castShadow = castShadow;
     const kioskCap = new THREE.Mesh(kioskCapGeo, kioskTrimMat);
-    kioskCap.position.y = 2.45;
+    kioskCap.position.y = 6.6;
     const bigEgg = new THREE.Mesh(eggGeo, eggMat);
-    bigEgg.position.y = 3.55;
+    bigEgg.position.y = 9.8;
     eggGroup.add(kiosk, kioskCap, bigEgg);
     this.root.add(eggGroup);
 
     // -----------------------------------------------------------------------
-    // 5. KING BEETLE DOOR (East cliff beside Blue Flower, +56.0, 0, -26.0)
+    // 6. KING BEETLE'S LAIR (316, -1, -192) GREEN CAVE PORTAL FRAME BESIDE BLUE HQ
     // -----------------------------------------------------------------------
-    const kbDoorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
-    const kbFrameMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.55 });
-    this.bag.materials.push(kbDoorMat, kbFrameMat);
-    const kbFrameGeo = new THREE.BoxGeometry(4.2, 4.2, 1.0);
-    const kbDoorGeo = new THREE.BoxGeometry(2.8, 3.4, 1.15);
-    this.bag.geometries.push(kbFrameGeo, kbDoorGeo);
-    const kbFrame = new THREE.Mesh(kbFrameGeo, kbFrameMat);
-    kbFrame.position.set(56.0, 2.1, -26.0);
-    const kbDoor = new THREE.Mesh(kbDoorGeo, kbDoorMat);
-    kbDoor.position.set(56.0, 1.7, -26.0);
-    this.root.add(kbFrame, kbDoor);
+    const [kbX, kbY, kbZ] = lmPos('king_beetle_lair', [316.0, -1.0, -192.0]);
+    const kbWallMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.75 });
+    const kbCrystalMat = new THREE.MeshStandardMaterial({
+      color: 0x2563eb,
+      emissive: 0x1d4ed8,
+      emissiveIntensity: 0.45,
+    });
+    this.bag.materials.push(kbWallMat, kbCrystalMat);
+    const kbPillarGeo = new THREE.BoxGeometry(3.2, 16.0, 3.2);
+    const kbPedGeo = new THREE.CylinderGeometry(4.5, 5.2, 1.2, 14);
+    const kbOrbGeo = new THREE.OctahedronGeometry(2.6, 0);
+    this.bag.geometries.push(kbPillarGeo, kbPedGeo, kbOrbGeo);
+
+    // Two green entry pillars flanking the open North mouth at Z = -204 (keeps passage wide open!)
+    const kbLeft = new THREE.Mesh(kbPillarGeo, kbWallMat);
+    kbLeft.position.set(276.0, 7.0, -204.0);
+    const kbRight = new THREE.Mesh(kbPillarGeo, kbWallMat);
+    kbRight.position.set(304.0, 7.0, -204.0);
+    // King Beetle inner boss shrine marker at canonical (316, -1, -192)
+    const kbPed = new THREE.Mesh(kbPedGeo, kbWallMat);
+    kbPed.position.set(kbX, kbY + 0.6, kbZ);
+    const kbOrb = new THREE.Mesh(kbOrbGeo, kbCrystalMat);
+    kbOrb.position.set(kbX, kbY + 4.4, kbZ);
+    this.root.add(kbLeft, kbRight, kbPed, kbOrb);
   }
 
   private buildStarterPlazaLandmarks(castShadow: boolean): void {
+    const lmPos = (
+      id: string,
+      fallback: readonly [number, number, number],
+    ): readonly [number, number, number] => {
+      const c = getLandmarkReference(id)?.coordinates_threejs;
+      return c ? [c.x, c.y, c.z] : fallback;
+    };
+
     const whitePadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
     const goldRimMat = new THREE.MeshStandardMaterial({ color: 0xf2cf2d, roughness: 0.45 });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d1e, roughness: 0.82 });
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.46 });
     const clockMat = new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.42 });
     const caveMat = new THREE.MeshStandardMaterial({ color: 0x3b352c, roughness: 0.92 });
-    this.bag.materials.push(whitePadMat, goldRimMat, woodMat, redMat, clockMat, caveMat);
+    const vineMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+    const shroomCapMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
+    const shroomStalkMat = new THREE.MeshStandardMaterial({ color: 0xe7d6b5, roughness: 0.8 });
+    this.bag.materials.push(
+      whitePadMat,
+      goldRimMat,
+      woodMat,
+      clockMat,
+      caveMat,
+      vineMat,
+      shroomCapMat,
+      shroomStalkMat,
+    );
 
-    const padRingGeo = new THREE.CylinderGeometry(2.2, 2.28, 0.12, 22);
-    const padDiscGeo = new THREE.CylinderGeometry(1.75, 1.8, 0.15, 22);
+    const padRingGeo = new THREE.CylinderGeometry(5.2, 5.5, 0.35, 24);
+    const padDiscGeo = new THREE.CylinderGeometry(4.2, 4.3, 0.42, 24);
     this.bag.geometries.push(padRingGeo, padDiscGeo);
 
-    // 1. Black Bear NPC on circular pad at calibrated (-24.8, 0, -0.8)
+    // 1. Black Bear NPC on canonical circular pad (-160.1, 1.0, -32.3)
+    const [bbX, bbY, bbZ] = lmPos('black_bear', [-160.1, 1.0, -32.3]);
     const bearPadRing = new THREE.Mesh(padRingGeo, goldRimMat);
-    bearPadRing.position.set(-24.8, 0.06, -0.8);
+    bearPadRing.position.set(bbX, 0.18, bbZ);
     const bearPadDisc = new THREE.Mesh(padDiscGeo, whitePadMat);
-    bearPadDisc.position.set(-24.8, 0.08, -0.8);
+    bearPadDisc.position.set(bbX, 0.22, bbZ);
     this.root.add(bearPadRing, bearPadDisc);
 
-    this.blackBearGroup = createBlockyBearMesh('black', 1.15, castShadow, this.bag);
-    this.blackBearGroup.position.set(-24.8, 0.14, -0.8);
+    this.blackBearBaseY = bbY;
+    this.blackBearGroup = createBlockyBearMesh('black', 1.7, castShadow, this.bag);
+    this.blackBearGroup.position.set(bbX, bbY, bbZ);
     this.blackBearGroup.rotation.y = Math.PI * 0.45;
     this.root.add(this.blackBearGroup);
 
-    // 2. Global Top Honeymakers wooden leaderboard East of Dandelion (+23.8, 0, -12.4)
+    // 2. Global Top Honeymakers wooden leaderboard East of Hive Row (+122.0, 0, -22.0)
     const lbTex = createLeaderboardTexture();
     this.bag.textures.push(lbTex);
     const lbFaceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: lbTex, roughness: 0.65 });
     this.bag.materials.push(lbFaceMat);
 
     const lbGroup = new THREE.Group();
-    lbGroup.position.set(23.8, 0, -12.4);
-    lbGroup.rotation.y = -Math.PI * 0.45;
-    const lbBoardGeo = new THREE.BoxGeometry(3.8, 4.3, 0.35);
+    lbGroup.position.set(122.0, 0, -22.0);
+    lbGroup.rotation.y = -Math.PI * 0.25;
+    const lbBoardGeo = new THREE.BoxGeometry(10.5, 11.8, 1.0);
     this.bag.geometries.push(lbBoardGeo);
     const lbBoard = new THREE.Mesh(lbBoardGeo, [
       woodMat,
@@ -1663,17 +1707,18 @@ export class WorldEnvironment {
       lbFaceMat,
       woodMat,
     ]);
-    lbBoard.position.set(0, 2.35, 0);
+    lbBoard.position.set(0, 6.2, 0);
     lbBoard.castShadow = castShadow;
     lbGroup.add(lbBoard);
     this.root.add(lbGroup);
 
-    // 3. Red Cannon & Slingshot are now rendered at canonical 1:1 stud coordinates via CANNON_DEFS in worldLandmarksUpper.ts.
+    // 3. Red Cannon & Slingshot are rendered at canonical 1:1 stud coordinates via CANNON_DEFS in worldLandmarksUpper.ts.
 
-    // 4. Ticket Shop Tent moved to calibrated SW corner (-23.4, 0, +17.6)
+    // 4. Ticket Shop Tent at canonical (-175.0, 0, +5.0) beside Red Cannon & Black Bear
+    const [ttX, ttY, ttZ] = lmPos('ticket_tent', [-175.0, 0.0, 5.0]);
     const tentGroup = new THREE.Group();
-    tentGroup.position.set(-23.4, 0, 17.6);
-    tentGroup.rotation.y = Math.PI;
+    tentGroup.position.set(ttX, ttY, ttZ);
+    tentGroup.rotation.y = Math.PI * 0.5;
     const ticketStripeTex = createStripedAwningTexture('#d97706', '#fef3c7', 8);
     this.bag.textures.push(ticketStripeTex);
     const ticketRoofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: ticketStripeTex });
@@ -1682,24 +1727,25 @@ export class WorldEnvironment {
     const tentSignMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tentSignTex });
     this.bag.materials.push(ticketRoofMat, tentSignMat);
 
-    const tentPoleGeo = new THREE.BoxGeometry(0.32, 3.6, 0.32);
-    const tentRoofGeo = new THREE.ConeGeometry(5.6, 2.5, 4);
+    const tentPoleGeo = new THREE.BoxGeometry(0.75, 8.8, 0.75);
+    const tentRoofGeo = new THREE.ConeGeometry(13.0, 6.2, 4);
     tentRoofGeo.rotateY(Math.PI / 4);
-    const tentSignGeo = new THREE.BoxGeometry(4.0, 1.0, 0.28);
+    const tentSignGeo = new THREE.BoxGeometry(9.6, 2.4, 0.55);
     this.bag.geometries.push(tentPoleGeo, tentRoofGeo, tentSignGeo);
 
     for (const [px, pz] of [
-      [-3.4, -3.2],
-      [3.4, -3.2],
-      [-3.4, 3.2],
-      [3.4, 3.2],
+      [-7.8, -7.2],
+      [7.8, -7.2],
+      [-7.8, 7.2],
+      [7.8, 7.2],
     ]) {
       const pole = new THREE.Mesh(tentPoleGeo, whitePadMat);
-      pole.position.set(px, 1.8, pz);
+      pole.position.set(px, 4.4, pz);
       tentGroup.add(pole);
     }
     const tRoof = new THREE.Mesh(tentRoofGeo, ticketRoofMat);
-    tRoof.position.y = 4.6;
+    tRoof.position.y = 11.4;
+    tRoof.castShadow = castShadow;
     const tSign = new THREE.Mesh(tentSignGeo, [
       goldRimMat,
       goldRimMat,
@@ -1708,49 +1754,57 @@ export class WorldEnvironment {
       tentSignMat,
       goldRimMat,
     ]);
-    tSign.position.set(0, 3.0, 3.5);
+    tSign.position.set(0, 7.4, 8.0);
     tentGroup.add(tRoof, tSign);
     this.root.add(tentGroup);
 
-    // 5. Slingshot near West edge of Blue Flower (+29.0, 0, -24.0)
-    const slingGroup = new THREE.Group();
-    slingGroup.position.set(29.0, 0, -24.0);
-    const slingStemGeo = new THREE.BoxGeometry(0.55, 2.4, 0.55);
-    const slingArmGeo = new THREE.BoxGeometry(0.45, 2.0, 0.45);
-    const slingBandGeo = new THREE.BoxGeometry(2.0, 0.25, 0.22);
-    this.bag.geometries.push(slingStemGeo, slingArmGeo, slingBandGeo);
-    const sStem = new THREE.Mesh(slingStemGeo, woodMat);
-    sStem.position.y = 1.2;
-    const sLeft = new THREE.Mesh(slingArmGeo, woodMat);
-    sLeft.position.set(-0.7, 2.9, 0);
-    sLeft.rotation.z = 0.42;
-    const sRight = new THREE.Mesh(slingArmGeo, woodMat);
-    sRight.position.set(0.7, 2.9, 0);
-    sRight.rotation.z = -0.42;
-    const sBand = new THREE.Mesh(slingBandGeo, redMat);
-    sBand.position.set(0, 3.5, 0);
-    slingGroup.add(sStem, sLeft, sRight, sBand);
-    this.root.add(slingGroup);
-
-    // 6. Elevated Clover Terrace East (+3.5): Brown Bear + Wealth Clock + Commando Chick Cave
-    const brownBear = createBlockyBearMesh('brown', 1.15, castShadow, this.bag);
-    brownBear.position.set(56.5, 3.5, -14.5);
+    // 5. Elevated Clover Ridge East: Brown Bear (380, 42, -96), Wealth Clock (335, 36, -120), Commando Hideout (355, 16, -180)
+    const [brX, brY, brZ] = lmPos('brown_bear', [380.0, 42.0, -96.0]);
+    const brownBear = createBlockyBearMesh('brown', 1.65, castShadow, this.bag);
+    brownBear.position.set(brX, brY, brZ);
     brownBear.rotation.y = -Math.PI * 0.45;
     this.root.add(brownBear);
 
-    const clockTowerGeo = new THREE.BoxGeometry(2.4, 6.2, 2.4);
-    const clockFaceGeo = new THREE.CylinderGeometry(1.05, 1.05, 0.3, 14);
+    const [wcX, wcY, wcZ] = lmPos('wealth_clock', [335.0, 36.0, -120.0]);
+    const clockTowerGeo = new THREE.BoxGeometry(6.4, 15.0, 6.4);
+    const clockFaceGeo = new THREE.CylinderGeometry(2.6, 2.6, 0.7, 16);
     clockFaceGeo.rotateZ(Math.PI / 2);
-    const commandoGeo = new THREE.BoxGeometry(4.4, 4.0, 3.6);
-    this.bag.geometries.push(clockTowerGeo, clockFaceGeo, commandoGeo);
-
+    this.bag.geometries.push(clockTowerGeo, clockFaceGeo);
     const clockTower = new THREE.Mesh(clockTowerGeo, clockMat);
-    clockTower.position.set(64.5, 6.6, -10.5);
+    clockTower.position.set(wcX, wcY + 1.5, wcZ);
+    clockTower.castShadow = castShadow;
     const clockFace = new THREE.Mesh(clockFaceGeo, whitePadMat);
-    clockFace.position.set(63.25, 8.2, -10.5);
+    clockFace.position.set(wcX - 3.3, wcY + 5.6, wcZ);
+    this.root.add(clockTower, clockFace);
+
+    const [chX, chY, chZ] = lmPos('commando_hideout', [355.0, 16.0, -180.0]);
+    const commandoGeo = new THREE.BoxGeometry(11.5, 10.0, 9.0);
+    const vineGeo = new THREE.BoxGeometry(1.1, 8.5, 0.5);
+    this.bag.geometries.push(commandoGeo, vineGeo);
     const commandoCave = new THREE.Mesh(commandoGeo, caveMat);
-    commandoCave.position.set(72.0, 5.5, -18.5);
-    this.root.add(clockTower, clockFace, commandoCave);
+    commandoCave.position.set(chX, chY + 5.0, chZ);
+    this.root.add(commandoCave);
+    for (let v = -2; v <= 2; v++) {
+      const vine = new THREE.Mesh(vineGeo, vineMat);
+      vine.position.set(chX + v * 1.9, chY + 5.0, chZ - 4.7);
+      this.root.add(vine);
+    }
+
+    // 6. Stick Bug Giant Mushroom (100, 26, -210) in Starter Zone near Mushroom / Blue Flower / Clover
+    const [sbX, sbY, sbZ] = lmPos('stick_bug_shroom', [100.0, 26.0, -210.0]);
+    const sbStalkGeo = new THREE.CylinderGeometry(3.2, 4.2, sbY - 2.0, 12);
+    const sbCapGeo = new THREE.CylinderGeometry(10.5, 12.2, 4.2, 14);
+    const sbBodyGeo = new THREE.BoxGeometry(1.4, 5.2, 1.4);
+    this.bag.geometries.push(sbStalkGeo, sbCapGeo, sbBodyGeo);
+    const sbStalk = new THREE.Mesh(sbStalkGeo, shroomStalkMat);
+    sbStalk.position.set(sbX, (sbY - 2.0) * 0.5, sbZ);
+    sbStalk.castShadow = castShadow;
+    const sbCap = new THREE.Mesh(sbCapGeo, shroomCapMat);
+    sbCap.position.set(sbX, sbY - 0.8, sbZ);
+    sbCap.castShadow = castShadow;
+    const stickBug = new THREE.Mesh(sbBodyGeo, woodMat);
+    stickBug.position.set(sbX, sbY + 3.8, sbZ);
+    this.root.add(sbStalk, sbCap, stickBug);
   }
 
   private buildSkyClouds(): void {
@@ -1846,7 +1900,7 @@ export class WorldEnvironment {
     }
 
     if (this.blackBearGroup) {
-      this.blackBearGroup.position.y = 0.14 + Math.sin(elapsed * 2.1) * 0.04;
+      this.blackBearGroup.position.y = this.blackBearBaseY + Math.sin(elapsed * 2.1) * 0.12;
     }
 
     const orbitAngle = elapsed * 1.4;
@@ -1858,10 +1912,11 @@ export class WorldEnvironment {
       playerX + rightX * 4.2 + fwdX * 1.1 + Math.cos(orbitAngle) * 0.9;
     const targetZ =
       playerZ + rightZ * 4.2 + fwdZ * 1.1 + Math.sin(orbitAngle) * 0.9;
-    const targetY =
-      Math.max(playerY, sampleFloorHeightAt(targetX, playerY, targetZ)) +
-      5.2 +
-      Math.sin(elapsed * 4.0) * 0.5;
+    const floorRefY =
+      this.activeSubPlace !== null
+        ? playerY
+        : Math.max(playerY, sampleFloorHeightAt(targetX, playerY, targetZ));
+    const targetY = floorRefY + 5.2 + Math.sin(elapsed * 4.0) * 0.5;
 
     const blend = 1 - Math.exp(-5.2 * dt);
     const beePos = this.companionBee.group.position;
@@ -1883,8 +1938,38 @@ export class WorldEnvironment {
     this.companionBee.leftWing.rotation.z = -compFlap;
     this.companionBee.rightWing.rotation.z = compFlap;
 
-    this.flowerFieldSystem.step(dt);
-    this.flowerFieldRenderer.syncDirty();
+    if (this.activeSubPlace === null) {
+      this.flowerFieldSystem.step(dt);
+      this.flowerFieldRenderer.syncDirty();
+    }
+  }
+
+  /**
+   * Switches cleanly between the main mountain overworld (`null`) and an isolated Stage 5
+   * sub-place stub room (`hive_hub_sub`, `retro_swarm_sub`, `gummy_lair_sub`).
+   */
+  public setActiveSubPlace(subPlaceId: SubPlaceId | null, scene: THREE.Scene): void {
+    this.activeSubPlace = subPlaceId;
+    const inOverworld = subPlaceId === null;
+    this.root.visible = inOverworld;
+    this.flowerFieldRenderer.setVisible(inOverworld);
+
+    for (const [id, room] of this.subPlaceGroups.entries()) {
+      room.visible = id === subPlaceId;
+    }
+
+    if (subPlaceId === null) {
+      scene.background = new THREE.Color(0x7acbff);
+      scene.fog = new THREE.Fog(0xa8dff8, 700, 1900);
+    } else {
+      const def = getSubPlaceDef(subPlaceId);
+      scene.background = new THREE.Color(def.skyColor);
+      scene.fog = new THREE.Fog(def.skyColor, 90, 260);
+    }
+  }
+
+  public getActiveSubPlace(): SubPlaceId | null {
+    return this.activeSubPlace;
   }
 
   public harvestFlowersAt(
@@ -1918,6 +2003,11 @@ export class WorldEnvironment {
   public dispose(scene: THREE.Scene): void {
     this.flowerFieldRenderer.dispose(scene);
     scene.remove(this.root);
+    scene.remove(this.lightingRoot);
+    for (const room of this.subPlaceGroups.values()) {
+      scene.remove(room);
+    }
+    this.subPlaceGroups.clear();
     this.bag.geometries.forEach((g) => g.dispose());
     this.bag.materials.forEach((m) => m.dispose());
     this.bag.textures.forEach((t) => t.dispose());

@@ -142,12 +142,13 @@ test('all 7 progression gates reconcile cleanly and 30-Bee gate unlocks 0 flower
   assert.equal(gate30.requiredBees, 30);
   assert.deepEqual(gate30.unlockedFieldIds, []);
 
-  // Mixed Brick Field is reconciled to canonical JSON while preserving the legacy terrain ID CONFLICT note for Stage 5.
+  // Stage 5: Mixed Brick Field legacy CONFLICT is resolved to the canonical JSON id.
   const mixed = getFieldById('mixed_brick');
   assert.ok(mixed && mixed.placement === 'instanced_portal');
   assert.equal(mixed.canonicalName, 'Mixed Brick Field');
   assert.equal(mixed.flowerGrid.totalFlowers, 361);
-  assert.ok(mixed.evidence.notes?.includes('CONFLICT'));
+  assert.ok(!mixed.evidence.notes?.includes('CONFLICT'));
+  assert.ok(mixed.evidence.notes?.includes('Resolved canonical'));
 });
 
 test('validateFieldCatalog fails closed on duplicate IDs, unknown categories, bad bounds, and invalid gates', () => {
