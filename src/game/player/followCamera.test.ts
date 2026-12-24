@@ -65,3 +65,59 @@ test('stepFollowCamera smoothly tracks moving player without snapping or oversho
   }
   assert.ok(Math.abs(cam.targetZ + 8) < 0.05);
 });
+
+test('follow camera respects locked progression gate barrier and passes through once unlocked while permanent pillars stay solid', () => {
+  // Player stands just north of 5-Bee Gate (x=15.8, y=4.5, z=-39.2) looking North (camera arm extends +Z through gate)
+  const lockedDist = resolveCameraCollisionDistance(
+    { x: 15.8, y: 6.3, z: -41.5 },
+    0, // camera arm extends +Z toward z=-39.2
+    0.16,
+    12.0,
+    undefined,
+    4, // locked (< 5 bees)
+  );
+  const unlockedDist = resolveCameraCollisionDistance(
+    { x: 15.8, y: 6.3, z: -41.5 },
+    0,
+    0.16,
+    12.0,
+    undefined,
+    5, // unlocked (5 bees)
+  );
+  assert.ok(
+    lockedDist < 4.0,
+    `expected camera to pull in before locked 5-Bee Gate barrier, got ${lockedDist}`,
+  );
+  assert.ok(
+    unlockedDist > lockedDist + 3.0,
+    `expected camera arm to extend through unlocked 5-Bee Gate (locked=${lockedDist}, unlocked=${unlockedDist})`,
+  );
+
+  // Permanent Gate 5 left pillar (x=12.5, z=-39.2) must still block camera even at 50 bees
+  const pillarDist = resolveCameraCollisionDistance(
+    { x: 12.5, y: 6.3, z: -41.5 },
+    0,
+    0.16,
+    12.0,
+    undefined,
+    50,
+  );
+  assert.ok(
+    pillarDist < 4.0,
+    `expected permanent gate pillar to still pull in camera at 50 bees, got ${pillarDist}`,
+  );
+
+  // Gate 30 red flanking wall (X[-4.5..17.5], Z[-97.7..-95.9], Y[18.5..28.0]) must pull in camera
+  const gate30FlankDist = resolveCameraCollisionDistance(
+    { x: 10.0, y: 20.5, z: -93.0 },
+    Math.PI, // camera arm points -Z into Gate 30 red wall at z=-95.9
+    0.15,
+    12.0,
+    undefined,
+    50,
+  );
+  assert.ok(
+    gate30FlankDist < 4.0,
+    `expected Gate 30 red flank wall to pull in camera, got ${gate30FlankDist}`,
+  );
+});
