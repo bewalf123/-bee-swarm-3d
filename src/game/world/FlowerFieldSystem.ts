@@ -17,6 +17,7 @@ import {
   type OverworldFieldCatalogEntry,
 } from '../../data/fieldCatalog';
 import {
+  FIELD_SIZE_WEIGHTS,
   FLOWER_COLOR_DEFS,
   FLOWER_COLORS,
   FLOWER_SIMULATION_CONFIG,
@@ -113,17 +114,8 @@ export const UPPER_FIELD_PROP_EXCLUSIONS: Readonly<Record<string, readonly Circu
     { x: -61.5, z: 48.8, radius: 1.15 },
     { x: -70.2, z: 48.2, radius: 1.15 },
   ],
-  ant: [
-    { x: 22.0, z: 56.7, radius: 0.85 },
-    { x: 22.0, z: 60.0, radius: 0.85 },
-    { x: 22.0, z: 63.3, radius: 0.85 },
-    { x: 42.0, z: 56.7, radius: 0.85 },
-    { x: 42.0, z: 60.0, radius: 0.85 },
-    { x: 42.0, z: 63.3, radius: 0.85 },
-    { x: 31.9, z: 66.7, radius: 0.85 },
-    { x: 35.2, z: 66.7, radius: 0.85 },
-    { x: 28.6, z: 66.7, radius: 0.85 },
-  ],
+  // Ant Field walls (ant_wall_south/west/east) are enforced directly via WORLD_AABB_COLLIDERS
+  // aligned to worldLandmarksUpper.ts so no interior playable tiles are erroneously cut out.
 } as const;
 
 export const ALL_FIELD_PROP_EXCLUSIONS: Readonly<Record<string, readonly CircularExclusionZone[]>> = {
@@ -345,7 +337,7 @@ export class FlowerFieldSystem {
 
     const ratios = resolveColorRatios(field);
     const sizeWeights =
-      STARTER_FIELD_SIZE_WEIGHTS[field.id] ?? STARTER_FIELD_SIZE_WEIGHTS.dandelion;
+      FIELD_SIZE_WEIGHTS[field.id] ?? STARTER_FIELD_SIZE_WEIGHTS.dandelion;
     const rng = createSeededRng(hashStringSeed(`honeycomb_valley_field_${field.id}_v1`));
 
     const xs: number[] = [];

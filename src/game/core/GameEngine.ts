@@ -30,7 +30,13 @@ import {
 } from '../player/playerPhysics';
 import { SaveManager } from '../save/SaveManager';
 import { SaveData } from '../save/saveSchema';
-import { canAccessProgressionGate } from '../world/progressionGateAccess';
+import {
+  LAUNCHER_ACCESS_RULES,
+  type LauncherAccessRule,
+  type LauncherKind,
+  canAccessProgressionGate,
+  evaluateLauncherAccess,
+} from '../world/progressionGateAccess';
 
 export type GameLifecycleState = 'title' | 'playing' | 'paused';
 
@@ -137,15 +143,18 @@ export class GameEngine {
 
   private resizeObserver: ResizeObserver | null = null;
   private readonly verificationCamMode: 'hive' | 'topdown' | null = null;
+  private readonly launcherAccessRules: Readonly<Record<LauncherKind, LauncherAccessRule>>;
 
   constructor(
     container: HTMLElement,
     initialState: GameLifecycleState,
     callbacks: GameEngineCallbacks,
+    launcherAccessRules: Readonly<Record<LauncherKind, LauncherAccessRule>> = LAUNCHER_ACCESS_RULES,
   ) {
     this.container = container;
     this.callbacks = callbacks;
     this.gameState = initialState;
+    this.launcherAccessRules = launcherAccessRules;
 
     if (typeof window !== 'undefined') {
       const camParam = new URLSearchParams(window.location.search).get('cam');
@@ -212,6 +221,7 @@ export class GameEngine {
       maxAnisotropy,
       this.rendererCtx.isSoftwareGl,
       saveState.hive.claimedHiveIndex,
+      saveState.hive.bees.length,
     );
     this.playerCharacter = new PlayerCharacter(
       this.scene,
@@ -473,36 +483,32 @@ export class GameEngine {
         actionText: 'Check Honey Dispenser',
       };
     }
-    if (landmark.kind === 'red_cannon') {
+    if (
+      landmark.kind === 'red_cannon' ||
+      landmark.kind === 'blue_cannon' ||
+      landmark.kind === 'yellow_cannon' ||
+      landmark.kind === 'slingshot'
+    ) {
+      const rule = this.launcherAccessRules[landmark.kind];
+      // SaveData v1 does not yet store a discovered-bee-types ledger; pass savedHiveBeeCount
+      // explicitly so evaluateLauncherAccess flags provisional approximation mode.
+      const evaluation = evaluateLauncherAccess(
+        landmark.kind,
+        { savedHiveBeeCount: save.hive.bees.length },
+        this.launcherAccessRules,
+      );
+      const actionText = evaluation.allowed
+        ? landmark.kind === 'slingshot'
+          ? `Launch ${rule.title}`
+          : `Fire ${rule.title}`
+        : evaluation.isProvisionalApproximation
+          ? `${rule.title} — Locked (${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Bees · provisional for ${evaluation.requiredDiscoveredBeeTypes} Bee Types)`
+          : `${rule.title} — Locked (${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Discovered Bee Types)`;
       return {
         landmarkId: landmark.id,
         kind: landmark.kind,
-        title: 'Red Cannon',
-        actionText: 'Fire Red Cannon',
-      };
-    }
-    if (landmark.kind === 'blue_cannon') {
-      return {
-        landmarkId: landmark.id,
-        kind: landmark.kind,
-        title: 'Blue Cannon',
-        actionText: 'Fire Blue Cannon',
-      };
-    }
-    if (landmark.kind === 'yellow_cannon') {
-      return {
-        landmarkId: landmark.id,
-        kind: landmark.kind,
-        title: 'Yellow Cannon',
-        actionText: 'Fire Yellow Cannon',
-      };
-    }
-    if (landmark.kind === 'slingshot') {
-      return {
-        landmarkId: landmark.id,
-        kind: landmark.kind,
-        title: 'Slingshot',
-        actionText: 'Launch Slingshot',
+        title: rule.title,
+        actionText,
       };
     }
     if (landmark.kind === 'ticket_tent') {
@@ -567,6 +573,9 @@ export class GameEngine {
         });
         this.saveManager.save();
         this.worldEnvironment.setClaimedHive(idx);
+        this.worldEnvironment.syncProgressionGateVisuals(
+          this.saveManager.getState().hive.bees.length,
+        );
         this.checklist.claimedHive = true;
         this.audio.playStartChime();
         notice = {
@@ -612,34 +621,48 @@ export class GameEngine {
         title: 'Honey Dispenser',
         body: 'Dispenses free bonus Honey once per hour after your hive economy goes live in Stage 4.',
       };
-    } else if (landmark.kind === 'red_cannon') {
-      launchPlayerFromCannon(this.playerState, 14.5, 25.0, -24.5);
-      this.audio.playJump();
-      notice = {
-        title: 'Red Cannon Fired!',
-        body: 'Launching across the Starter Meadow toward the 5-Bee Terrace!',
-      };
-    } else if (landmark.kind === 'blue_cannon') {
-      launchPlayerFromCannon(this.playerState, 24.0, 25.0, -14.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Blue Cannon Fired!',
-        body: 'Soaring East across the mountain toward Mountain Top!',
-      };
-    } else if (landmark.kind === 'yellow_cannon') {
-      launchPlayerFromCannon(this.playerState, -22.0, 23.0, -12.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Yellow Cannon Fired!',
-        body: 'Launching West from Science Bear terrace!',
-      };
-    } else if (landmark.kind === 'slingshot') {
-      launchPlayerFromCannon(this.playerState, -4.0, 18.0, -18.0);
-      this.audio.playJump();
-      notice = {
-        title: 'Slingshot Launched!',
-        body: 'Flinging across Blue Flower Field toward the 5-Bee Terrace!',
-      };
+    } else if (
+      landmark.kind === 'red_cannon' ||
+      landmark.kind === 'blue_cannon' ||
+      landmark.kind === 'yellow_cannon' ||
+      landmark.kind === 'slingshot'
+    ) {
+      const kind: LauncherKind = landmark.kind;
+      const rule = this.launcherAccessRules[kind];
+      // SaveData v1 tracks saved hive bees rather than discovered bee types; evaluateLauncherAccess
+      // applies savedHiveBeeCount strictly as a documented provisional approximation.
+      const evaluation = evaluateLauncherAccess(
+        kind,
+        { savedHiveBeeCount: save.hive.bees.length },
+        this.launcherAccessRules,
+      );
+      if (!evaluation.allowed) {
+        this.audio.playUiClick(0.85);
+        const req = evaluation.requiredDiscoveredBeeTypes;
+        notice = {
+          title: `${rule.title} — Locked`,
+          body: evaluation.isProvisionalApproximation
+            ? `Requires ${req} Discovered Bee Types to launch toward ${rule.destinationLabel}. Provisional check uses Saved Hive Bees until bee-type discovery tracking is added (${evaluation.currentCount}/${req}).`
+            : `Requires ${req} Discovered Bee Types to launch toward ${rule.destinationLabel}. Current: ${evaluation.currentCount}/${req}.`,
+        };
+      } else {
+        launchPlayerFromCannon(
+          this.playerState,
+          rule.velocity.vx,
+          rule.velocity.vy,
+          rule.velocity.vz,
+        );
+        this.audio.playJump();
+        notice = {
+          title:
+            kind === 'slingshot'
+              ? `${rule.title} Launched!`
+              : `${rule.title} Fired!`,
+          body: evaluation.isProvisionalApproximation
+            ? `Launching toward ${rule.destinationLabel}! (Provisional check: ${evaluation.currentCount}/${evaluation.requiredDiscoveredBeeTypes} Saved Hive Bees for ${evaluation.requiredDiscoveredBeeTypes} Discovered Bee Types.)`
+            : `Launching toward ${rule.destinationLabel}!`,
+        };
+      }
     } else if (landmark.kind === 'pro_shop' || landmark.kind === 'mountain_top_shop') {
       this.audio.playUiClick(1.1);
       notice = {
@@ -715,13 +738,22 @@ export class GameEngine {
 
   private syncBodyState(): void {
     if (typeof document !== 'undefined') {
-      const claimedHiveIndex = this.saveManager.getState().hive.claimedHiveIndex;
+      const hive = this.saveManager.getState().hive;
+      const claimedHiveIndex = hive.claimedHiveIndex;
+      const beeCount = hive.bees.length;
       const flowerStats = this.worldEnvironment.getFlowerSystemStats();
       const flowerMetrics = this.worldEnvironment.getFlowerRendererMetrics();
+      const unlockedGates = this.worldEnvironment
+        .getProgressionGateVisualStates()
+        .filter((gate) => !gate.barrierVisible)
+        .map((gate) => gate.id)
+        .join(',');
       document.body.dataset.state = this.gameState;
       document.body.dataset.zone = this.currentZoneName;
       document.body.dataset.hive =
         claimedHiveIndex === null ? 'unclaimed' : String(claimedHiveIndex + 1);
+      document.body.dataset.beeCount = String(beeCount);
+      document.body.dataset.unlockedGates = unlockedGates;
       document.body.dataset.player = `${this.playerState.x.toFixed(2)},${this.playerState.y.toFixed(2)},${this.playerState.z.toFixed(2)}`;
       document.body.dataset.flowerInstances = String(flowerMetrics.totalInstances);
       document.body.dataset.flowerDrawCalls = String(flowerMetrics.activeDrawCalls);
@@ -852,6 +884,7 @@ export class GameEngine {
       this.playerState.z,
     );
     this.worldEnvironment.setClaimedHive(null);
+    this.worldEnvironment.syncProgressionGateVisuals(fresh.hive.bees.length);
     this.checklist = {
       claimedHive: false,
       visitedNoobShop: false,
@@ -928,12 +961,14 @@ export class GameEngine {
       return;
     }
 
+    const beeCount = this.saveManager.getState().hive.bees.length;
     stepFollowCamera(
       this.followCam,
       this.playerState.x,
       this.playerState.y,
       this.playerState.z,
       dt,
+      beeCount,
     );
     this.camera.position.set(
       this.followCam.positionX,

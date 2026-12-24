@@ -11,6 +11,7 @@ import {
 import { OVERWORLD_FIELD_CATALOG, STARTER_MEADOW_FIELD_CATALOG } from '../../data/fieldCatalog.ts';
 import { WORLD_AABB_COLLIDERS } from './worldTerrain.ts';
 import {
+  ALL_FIELD_PROP_EXCLUSIONS,
   FlowerFieldSystem,
   STARTER_PROP_EXCLUSIONS,
   getTileVisualSinkOffset,
@@ -252,20 +253,52 @@ test('all 5 Starter Meadow fields support isolated interactive depletion and ful
 });
 
 
-test('all 18 continuous overworld fields populate with the shared deterministic flower system', () => {
+test('all 18 continuous overworld fields populate with tile corners inside bounds and clear of colliders and props', () => {
   const system = new FlowerFieldSystem({
     fields: OVERWORLD_FIELD_CATALOG,
   });
   assert.equal(system.getFields().length, 18);
   for (const catalogField of OVERWORLD_FIELD_CATALOG) {
     const field = system.getField(catalogField.id);
-    assert.ok(field, `missing live field ${catalogField.id}`);
+    if (!field) {
+      assert.fail(`missing live field ${catalogField.id}`);
+    }
     assert.ok(field.count > 0, `${catalogField.id} should contain live flower tiles`);
+    const halfW = field.tileWidthWu * 0.5;
+    const halfD = field.tileDepthWu * 0.5;
+    const props = ALL_FIELD_PROP_EXCLUSIONS[catalogField.id] ?? [];
+
     for (let i = 0; i < field.count; i++) {
-      const x = field.worldX[i];
-      const z = field.worldZ[i];
-      assert.ok(x >= field.minX && x <= field.maxX, `${field.fieldId} tile outside X bounds`);
-      assert.ok(z >= field.minZ && z <= field.maxZ, `${field.fieldId} tile outside Z bounds`);
+      const cx: number = field.worldX[i];
+      const cz: number = field.worldZ[i];
+      // All 4 corners strictly inside calibrated bounds
+      assert.ok(cx - halfW >= field.minX - 1e-4, `${field.fieldId}[${i}] crosses minX`);
+      assert.ok(cx + halfW <= field.maxX + 1e-4, `${field.fieldId}[${i}] crosses maxX`);
+      assert.ok(cz - halfD >= field.minZ - 1e-4, `${field.fieldId}[${i}] crosses minZ`);
+      assert.ok(cz + halfD <= field.maxZ + 1e-4, `${field.fieldId}[${i}] crosses maxZ`);
+
+      // Clear of blocking WORLD_AABB_COLLIDERS (including Ant walls and buildings)
+      for (const c of WORLD_AABB_COLLIDERS) {
+        const minY = c.minY ?? 0;
+        if (minY > field.elevation + 1.5 || c.maxY < field.elevation - 0.1) continue;
+        const overlaps: boolean =
+          cx - halfW < c.maxX &&
+          cx + halfW > c.minX &&
+          cz - halfD < c.maxZ &&
+          cz + halfD > c.minZ;
+        assert.equal(overlaps, false, `${field.fieldId}[${i}] overlaps collider '${c.id}'`);
+      }
+
+      // Clear of authored field props
+      for (const ex of props) {
+        const closestX = Math.max(cx - halfW, Math.min(ex.x, cx + halfW));
+        const closestZ = Math.max(cz - halfD, Math.min(ex.z, cz + halfD));
+        const distSq = (closestX - ex.x) ** 2 + (closestZ - ex.z) ** 2;
+        assert.ok(
+          distSq >= ex.radius * ex.radius - 1e-4,
+          `${field.fieldId}[${i}] overlaps prop at (${ex.x}, ${ex.z})`,
+        );
+      }
     }
   }
 });
@@ -288,22 +321,105 @@ test('Stump Field flower tile corners stay inside its circular plot boundary', (
   }
 });
 
-test('upper and Ant fields support deterministic depletion and regrowth', () => {
+test('upper and Ant fields use non-white color distributions and tier-appropriate size weights', () => {
+  const system = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
+
+  const countColors = (fieldId: string) => {
+    const f = system.getField(fieldId)!;
+    let white = 0;
+    let red = 0;
+    let blue = 0;
+    for (let i = 0; i < f.count; i++) {
+      if (f.colorIndex[i] === 0) white++;
+      else if (f.colorIndex[i] === 1) red++;
+      else blue++;
+    }
+    return { total: f.count, white, red, blue };
+  };
+
+  // Spider Field is white-only per GAME_MECHANICS_DATABASE.md#L79
+  const spider = countColors('spider');
+  assert.equal(spider.white, spider.total);
+
+  // Red-primary upper fields must contain predominantly red flowers (not 100% white)
+  for (const id of ['strawberry', 'rose', 'pepper']) {
+    const c = countColors(id);
+    assert.ok(c.red / c.total >= 0.6, `${id} should be predominantly red (red=${c.red}/${c.total})`);
+  }
+
+  // Blue-primary upper fields must contain predominantly blue flowers (not 100% white)
+  for (const id of ['bamboo', 'stump', 'pine_tree']) {
+    const c = countColors(id);
+    assert.ok(c.blue / c.total >= 0.6, `${id} should be predominantly blue (blue=${c.blue}/${c.total})`);
+  }
+
+  // Mixed / red-blue / white-accented fields must contain non-white flowers
+  for (const id of ['pineapple', 'cactus', 'pumpkin', 'coconut', 'ant']) {
+    const c = countColors(id);
+    assert.ok(
+      c.red + c.blue > 0 && c.red > 0 && c.blue > 0,
+      `${id} should contain both red and blue flowers (w=${c.white}, r=${c.red}, b=${c.blue})`,
+    );
+  }
+
+  // Mountain Top: verified 50/50 Red/Blue + 100% Triple flowers (sizeIndex === 2)
+  const mt = system.getField('mountain_top')!;
+  const mtColors = countColors('mountain_top');
+  assert.equal(mtColors.white, 0, 'Mountain Top must have zero white flowers');
+  assert.ok(Math.abs(mtColors.red / mtColors.total - 0.5) < 0.08);
+  for (let i = 0; i < mt.count; i++) {
+    assert.equal(mt.sizeIndex[i], 2, 'Mountain Top must populate 100% Triple flowers');
+  }
+
+  // Endgame 35-Bee fields (Coconut & Pepper) must not use Starter Dandelion single-heavy weights
+  for (const id of ['coconut', 'pepper']) {
+    const f = system.getField(id)!;
+    let singleCount = 0;
+    let highTierCount = 0;
+    for (let i = 0; i < f.count; i++) {
+      if (f.sizeIndex[i] === 0) singleCount++;
+      if (f.sizeIndex[i] >= 2) highTierCount++;
+    }
+    assert.equal(singleCount, 0, `${id} should not generate Starter single-tier tiles`);
+    assert.ok(highTierCount / f.count >= 0.75, `${id} should skew heavily to Triple/Large/Star`);
+  }
+});
+
+test('Ant Field keeps playable interior intact around X=22 and X=42 while staying clear of actual walls', () => {
+  const system = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
+  const ant = system.getField('ant')!;
+
+  // Verify interior coordinates previously punched out by misaligned circles (X=22, X=42, Z=56..63) now hold live flowers
+  const hasWestInterior = system.harvestArea(22.0, 58.0, 1.0, 1, 1.0).tilesAffected > 0;
+  const hasEastInterior = system.harvestArea(42.0, 58.0, 1.0, 1, 1.0).tilesAffected > 0;
+  assert.equal(hasWestInterior, true, 'Ant Field playable interior near X=22 must not be cut out');
+  assert.equal(hasEastInterior, true, 'Ant Field playable interior near X=42 must not be cut out');
+
+  // Verify Ant Field walls (X=20.0, X=43.8, Z=67.2) have no overlapping tiles
+  const halfW = ant.tileWidthWu * 0.5;
+  const halfD = ant.tileDepthWu * 0.5;
+  for (let i = 0; i < ant.count; i++) {
+    assert.ok(ant.worldX[i] - halfW >= 20.45, `Ant tile ${i} clips into West wall`);
+    assert.ok(ant.worldX[i] + halfW <= 43.35, `Ant tile ${i} clips into East wall`);
+    assert.ok(ant.worldZ[i] + halfD <= 66.75, `Ant tile ${i} clips into South wall`);
+  }
+});
+
+test('all 18 continuous overworld fields support deterministic depletion and regrowth', () => {
   const a = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG, regrowthDelaySeconds: 1 });
   const b = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG, regrowthDelaySeconds: 1 });
-  for (const id of ['spider', 'pineapple', 'mountain_top', 'coconut', 'pepper', 'ant']) {
-    const fieldA = a.getField(id)!;
-    const fieldB = b.getField(id)!;
+  for (const cat of OVERWORLD_FIELD_CATALOG) {
+    const fieldA = a.getField(cat.id)!;
+    const fieldB = b.getField(cat.id)!;
     assert.deepEqual(Array.from(fieldA.worldX), Array.from(fieldB.worldX));
     assert.deepEqual(Array.from(fieldA.colorIndex), Array.from(fieldB.colorIndex));
-    const harvested = a.harvestTile(id, 0, 100000);
-    assert.ok(harvested, `${id} tile should be harvestable`);
-    assert.ok(harvested.depleted, `${id} tile should deplete`);
-    // The delay expires after 1s, but full recovery also depends on the
-    // selected flower size's configured pollen-per-second rate.
+    assert.deepEqual(Array.from(fieldA.sizeIndex), Array.from(fieldB.sizeIndex));
+    const harvested = a.harvestTile(cat.id, 0, 100000);
+    assert.ok(harvested, `${cat.id} tile should be harvestable`);
+    assert.ok(harvested.depleted, `${cat.id} tile should deplete`);
     const fullRegrowthSeconds =
       1 + fieldA.maxPollen[0] / fieldA.regrowthRate[0] + 0.01;
     a.step(fullRegrowthSeconds);
-    assert.equal(fieldA.currentPollen[0], fieldA.maxPollen[0]);
+    assert.equal(fieldA.currentPollen[0], fieldA.maxPollen[0], `${cat.id} tile should fully regrow`);
   }
 });

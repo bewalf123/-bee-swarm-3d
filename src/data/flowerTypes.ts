@@ -158,6 +158,39 @@ export const STARTER_FIELD_SIZE_WEIGHTS: Readonly<Record<string, FlowerSizeWeigh
   clover: { single: 0.45, double: 0.35, triple: 0.14, large: 0.045, star: 0.015 },
 } as const;
 
+/**
+ * Field-specific size distributions for mid/upper mountain and Ant fields.
+ * - `mountain_top`: documented 100% Triple flowers (`docs/GAME_MECHANICS_DATABASE.md#L82`).
+ * - Other upper/Ant fields: provisional tier-appropriate visual defaults (`verified: false`)
+ *   grounded in the inspected reference screenshots rather than Starter Dandelion weights.
+ */
+export const UPPER_FIELD_SIZE_WEIGHTS: Readonly<Record<string, FlowerSizeWeights>> = {
+  // 5-Bee Zone (provisional visual defaults)
+  spider: { single: 0.15, double: 0.55, triple: 0.24, large: 0.05, star: 0.01 },
+  strawberry: { single: 0.25, double: 0.50, triple: 0.20, large: 0.04, star: 0.01 },
+  bamboo: { single: 0.25, double: 0.50, triple: 0.20, large: 0.04, star: 0.01 },
+  // 10-Bee Zone (provisional visual defaults)
+  pineapple: { single: 0.10, double: 0.45, triple: 0.34, large: 0.09, star: 0.02 },
+  stump: { single: 0.05, double: 0.35, triple: 0.42, large: 0.14, star: 0.04 },
+  // 15-Bee Zone (provisional visual defaults)
+  cactus: { single: 0.08, double: 0.38, triple: 0.40, large: 0.11, star: 0.03 },
+  pumpkin: { single: 0.06, double: 0.34, triple: 0.44, large: 0.12, star: 0.04 },
+  pine_tree: { single: 0.05, double: 0.32, triple: 0.45, large: 0.14, star: 0.04 },
+  rose: { single: 0.05, double: 0.32, triple: 0.45, large: 0.14, star: 0.04 },
+  // 20-Bee Enclosed Challenge Field (provisional visual defaults)
+  ant: { single: 0.25, double: 0.45, triple: 0.24, large: 0.05, star: 0.01 },
+  // 25-Bee Zone — verified Triple flowers (docs/GAME_MECHANICS_DATABASE.md#L82)
+  mountain_top: { single: 0.0, double: 0.0, triple: 1.0, large: 0.0, star: 0.0 },
+  // 35-Bee Zone (provisional visual defaults)
+  coconut: { single: 0.0, double: 0.14, triple: 0.48, large: 0.28, star: 0.10 },
+  pepper: { single: 0.0, double: 0.12, triple: 0.48, large: 0.28, star: 0.12 },
+} as const;
+
+export const FIELD_SIZE_WEIGHTS: Readonly<Record<string, FlowerSizeWeights>> = {
+  ...STARTER_FIELD_SIZE_WEIGHTS,
+  ...UPPER_FIELD_SIZE_WEIGHTS,
+} as const;
+
 /** Simulation tuning constants (explicitly marked as Stage 2 defaults, not server-exact). */
 export const FLOWER_SIMULATION_CONFIG = {
   /** Short pause after harvest before smooth upward regrowth begins (seconds). */

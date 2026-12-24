@@ -414,8 +414,9 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     colorDistribution: {
       primaryColor: 'white',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 1.0, red: 0.0, blue: 0.0 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from GAME_MECHANICS_DATABASE.md#L79 (Primary White) & 05-spider-field.webp; exact numeric percentages unverified in local docs.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L86', 'docs/GAME_MECHANICS_DATABASE.md#L79'],
@@ -432,8 +433,9 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     colorDistribution: {
       primaryColor: 'red',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.25, red: 0.75, blue: 0.0 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from GAME_MECHANICS_DATABASE.md#L80 (Primary Red) & 05-strawberry-field.webp; exact numeric percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L87', 'docs/GAME_MECHANICS_DATABASE.md#L80'],
@@ -451,8 +453,9 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     colorDistribution: {
       primaryColor: 'blue',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.25, red: 0.0, blue: 0.75 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from GAME_MECHANICS_DATABASE.md#L81 (Primary Blue) & 05-bamboo-field.webp; exact numeric percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L88', 'docs/GAME_MECHANICS_DATABASE.md#L81'],
@@ -476,15 +479,18 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
       conflictNote: 'NW/NE edges are roof-overhung in top-down render; unobstructed visible footprint is 17.0x15.6 wu.',
     },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'white',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.85, red: 0.08, blue: 0.07 },
       ratiosVerified: false,
-      note: '10-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
+      note: 'Provisional visual fallback from public/references/fields/pineapple-patch.webp (predominantly white with sparse red/blue); 10-Bee color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L89'],
-      referenceAssets: ['public/references/world-map/fields/10-pineapple-patch.webp'],
+      referenceAssets: [
+        'public/references/fields/pineapple-patch.webp',
+        'public/references/world-map/fields/10-pineapple-patch.webp',
+      ],
       confidence: 'partial',
     },
   }),
@@ -495,11 +501,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: null, rows: null, totalFlowers: 563, shape: 'circle', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'blue',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.16, red: 0.06, blue: 0.78 },
       ratiosVerified: false,
-      note: '10-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
+      note: 'Provisional visual fallback from public/references/world-map/fields/10-stump-field.webp (predominantly blue with white and sparse red); 10-Bee color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L90'],
@@ -516,11 +522,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: 33, rows: 18, totalFlowers: 594, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'red_blue',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.1, red: 0.45, blue: 0.45 },
       ratiosVerified: false,
-      note: '15-Bee field color table deferred in GAME_MECHANICS_DATABASE.md#L84.',
+      note: 'Provisional visual fallback from public/references/world-map/fields/15-cactus-field.webp (split red/blue with sparse white); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L91'],
@@ -536,10 +542,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: 33, rows: 17, totalFlowers: 561, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'white',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.65, red: 0.18, blue: 0.17 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/world-map/fields/15-pumpkin-patch.webp (predominantly white with red/blue accents); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L92'],
@@ -554,14 +561,18 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: 23, rows: 31, totalFlowers: 713, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'blue',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.2, red: 0.0, blue: 0.8 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/fields/pine-tree-forest.webp (predominantly blue with white); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L93'],
-      referenceAssets: ['public/references/world-map/fields/15-pine-tree-forest.webp'],
+      referenceAssets: [
+        'public/references/fields/pine-tree-forest.webp',
+        'public/references/world-map/fields/15-pine-tree-forest.webp',
+      ],
       confidence: 'partial',
     },
   }),
@@ -572,10 +583,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: 31, rows: 20, totalFlowers: 620, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'red',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.2, red: 0.8, blue: 0.0 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/world-map/fields/15-rose-field.webp (predominantly red with white); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L94'],
@@ -616,10 +628,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'estimated',
     flowerGrid: { cols: 30, rows: 21, totalFlowers: 630, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'white',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.8, red: 0.1, blue: 0.1 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/world-map/fields/35-coconut-field.webp (predominantly white with sparse red/blue); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L96', 'docs/MAP_REFERENCE_DATABASE.md#L206'],
@@ -635,10 +648,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'estimated',
     flowerGrid: { cols: 21, rows: 27, totalFlowers: 567, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'red',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.18, red: 0.82, blue: 0.0 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/world-map/fields/35-pepper-patch.webp (predominantly red with white); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L97', 'docs/MAP_REFERENCE_DATABASE.md#L206'],
@@ -656,10 +670,11 @@ export const OVERWORLD_FIELD_CATALOG: readonly OverworldFieldCatalogEntry[] = [
     elevationConfidence: 'verified',
     flowerGrid: { cols: 32, rows: 12, totalFlowers: 384, shape: 'rect', verified: true },
     colorDistribution: {
-      primaryColor: 'unverified',
+      primaryColor: 'mixed',
       documentedRatios: null,
-      visualFallbackRatios: null,
+      visualFallbackRatios: { white: 0.34, red: 0.33, blue: 0.33 },
       ratiosVerified: false,
+      note: 'Provisional visual fallback from public/references/world-map/fields/20-ant-field.webp (mixed red/blue/white); exact percentages unverified.',
     },
     evidence: {
       sources: ['docs/MAP_REFERENCE_DATABASE.md#L98', 'docs/MAP_REFERENCE_DATABASE.md#L205'],
