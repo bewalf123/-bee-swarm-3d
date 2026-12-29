@@ -1127,19 +1127,21 @@ export class GameEngine {
 
   private applyCameraPosition(dt: number): void {
     if (this.verificationCamMode === 'hive' && this.gameState === 'playing') {
-      // North-facing panorama perched cleanly above the 52-stud Six-Hive Row roof
-      this.camera.position.set(0.0, 66.0, 42.0);
-      _titleLookTarget.set(0.0, 18.0, -140.0);
+      // Sweeping North-facing 3/4 panorama well above the 52-stud Six-Hive Row roof,
+      // framing the Six-Hive Row, West (-X) Red Cannon/Black Bear, East (+X) Noob Shop/Ant Gate, and northern climb
+      this.camera.position.set(0.0, 145.0, 110.0);
+      _titleLookTarget.set(0.0, 8.0, -65.0);
       this.camera.lookAt(_titleLookTarget);
       return;
     }
     if (this.verificationCamMode === 'topdown' && this.gameState === 'playing') {
-      // High overhead orthographic-like view spanning the 1:1 stud overworld bounds
+      // High overhead orthographic-like view spanning the full 1:1 stud 0–35 Bee silhouette with top HUD clearance
       if (this.scene.fog !== null) {
         this.scene.fog = null;
       }
-      this.camera.position.set(60.0, 1280.0, -320.0);
-      _titleLookTarget.set(60.0, 0.0, -320.5);
+      this.worldEnvironment.setSkyDomeVisible(false);
+      this.camera.position.set(50.0, 1520.0, -345.0);
+      _titleLookTarget.set(50.0, 0.0, -345.5);
       this.camera.lookAt(_titleLookTarget);
       return;
     }

@@ -94,6 +94,7 @@ export class WorldEnvironment {
   private readonly unclaimedArrows: THREE.Group[] = [];
   private readonly animatedBees: AnimatedBeeEntry[] = [];
   private readonly companionBee: CubeBeeRig;
+  private readonly skyMesh: THREE.Mesh;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly sunLightOffset = new THREE.Vector3(240, 420, 260);
   private readonly bubbles: BubbleParticle[] = [];
@@ -129,7 +130,9 @@ export class WorldEnvironment {
     });
     this.bag.geometries.push(skyGeo);
     this.bag.materials.push(skyMat);
-    this.root.add(new THREE.Mesh(skyGeo, skyMat));
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.skyMesh.position.set(60, 0, -320);
+    this.root.add(this.skyMesh);
 
     // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce (shared across overworld & isolated sub-places)
     const hemiLight = new THREE.HemisphereLight(0xa8e0ff, 0x4ca638, 0.78);
@@ -1970,6 +1973,10 @@ export class WorldEnvironment {
 
   public getActiveSubPlace(): SubPlaceId | null {
     return this.activeSubPlace;
+  }
+
+  public setSkyDomeVisible(visible: boolean): void {
+    this.skyMesh.visible = visible;
   }
 
   public harvestFlowersAt(
