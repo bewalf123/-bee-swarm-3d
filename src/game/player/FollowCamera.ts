@@ -3,7 +3,8 @@ import { Vec3Like, clampNumber, dampValue } from '../core/loopMath';
 import {
   AabbCollider,
   WORLD_AABB_COLLIDERS,
-  sampleGroundHeight,
+  sampleCeilingHeightAt,
+  sampleFloorHeightAt,
 } from '../world/worldTerrain';
 
 export interface FollowCameraState {
@@ -22,9 +23,9 @@ export interface FollowCameraState {
 }
 
 export const FOLLOW_CAMERA_CONFIG = {
-  minDistance: 5.5,
-  maxDistance: 34.0,
-  defaultDistance: 10.4,
+  minDistance: 12.0,
+  maxDistance: 110.0,
+  defaultDistance: 30.0,
   minPitch: 0.12,
   maxPitch: 1.12,
   defaultPitch: 0.28,
@@ -32,9 +33,9 @@ export const FOLLOW_CAMERA_CONFIG = {
   angleDampLambda: 10.0,
   pullInLambda: 22.0,
   pullOutLambda: 7.5,
-  collisionBuffer: 0.65,
-  groundClearance: 0.55,
-  playerLookHeight: 1.95,
+  collisionBuffer: 1.8,
+  groundClearance: 1.6,
+  playerLookHeight: 4.2,
 } as const;
 
 /**
@@ -83,7 +84,7 @@ export function raySegmentIntersectsAabb(
 }
 
 /**
- * Resolves environment wall & cliff/terrain collisions along the camera arm
+ * Resolves environment wall, cliff/terrain, and overhang ceiling collisions along the camera arm
  * from lookTarget toward the desired orbit position, returning the safe maximum arm distance.
  */
 export function resolveCameraCollisionDistance(
@@ -111,7 +112,7 @@ export function resolveCameraCollisionDistance(
 
   let safeDist = clampedDist;
 
-  // 1. Check solid environment structures (Six-Hive Row, Noob Shop, Blue HQ, Gate Pillars)
+  // 1. Check solid environment structures (Six-Hive Row, Noob Shop, Blue HQ, Gate Pillars, Overhang walls/slabs)
   for (let i = 0; i < colliders.length; i++) {
     const box = colliders[i];
     if (!box.blocksCamera) continue;
@@ -126,7 +127,7 @@ export function resolveCameraCollisionDistance(
     );
     if (hitT !== null) {
       const hitDist = Math.max(
-        2.4,
+        5.0,
         hitT * clampedDist - FOLLOW_CAMERA_CONFIG.collisionBuffer,
       );
       if (hitDist < safeDist) {
@@ -135,8 +136,9 @@ export function resolveCameraCollisionDistance(
     }
   }
 
-  // 2. Ray-march against stepped mountain cliff & terrain heightfield
-  const steps = 14;
+  // 2. Ray-march against stepped mountain cliff, multi-floor terrain, and overhang ceilings
+  const steps = 16;
+  const refY = origin.y - FOLLOW_CAMERA_CONFIG.playerLookHeight;
   for (let s = 1; s <= steps; s++) {
     const t = s / steps;
     const testDist = t * safeDist;
@@ -144,9 +146,14 @@ export function resolveCameraCollisionDistance(
     const px = origin.x + dirX * ratio;
     const py = origin.y + dirY * ratio;
     const pz = origin.z + dirZ * ratio;
-    const terrainY = sampleGroundHeight(px, pz) + FOLLOW_CAMERA_CONFIG.groundClearance;
-    if (py < terrainY) {
-      safeDist = Math.max(2.6, testDist - FOLLOW_CAMERA_CONFIG.collisionBuffer);
+    const terrainY =
+      sampleFloorHeightAt(px, refY, pz) + FOLLOW_CAMERA_CONFIG.groundClearance;
+    const ceilY = sampleCeilingHeightAt(px, refY, pz);
+    if (
+      py < terrainY ||
+      (ceilY !== null && py > ceilY - FOLLOW_CAMERA_CONFIG.groundClearance)
+    ) {
+      safeDist = Math.max(5.5, testDist - FOLLOW_CAMERA_CONFIG.collisionBuffer);
       break;
     }
   }
@@ -256,12 +263,16 @@ export function stepFollowCamera(
   state.positionY = state.targetY + Math.sin(state.currentPitch) * state.currentDistance;
   state.positionZ = state.targetZ + Math.cos(state.currentYaw) * horiz;
 
-  // Hard floor safeguard above terrain directly under camera
+  // Hard floor & ceiling safeguards for multi-floor caves and overhangs
   const floorY =
-    sampleGroundHeight(state.positionX, state.positionZ) +
+    sampleFloorHeightAt(state.positionX, playerY, state.positionZ) +
     FOLLOW_CAMERA_CONFIG.groundClearance;
   if (state.positionY < floorY) {
     state.positionY = floorY;
+  }
+  const ceilY = sampleCeilingHeightAt(state.positionX, playerY, state.positionZ);
+  if (ceilY !== null && state.positionY > ceilY - 1.2) {
+    state.positionY = Math.max(floorY, ceilY - 1.2);
   }
 }
 

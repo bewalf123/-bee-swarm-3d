@@ -218,7 +218,7 @@ export const BssSideDrawer: React.FC<BssSideDrawerProps> = ({
                     Camera Distance
                   </label>
                   <span className="font-mono-num font-bold">
-                    {snapshot.cameraDistance.toFixed(1)}m
+                    {snapshot.cameraDistance.toFixed(0)} studs
                   </span>
                 </div>
                 <input
@@ -226,7 +226,7 @@ export const BssSideDrawer: React.FC<BssSideDrawerProps> = ({
                   type="range"
                   min={FOLLOW_CAMERA_CONFIG.minDistance}
                   max={FOLLOW_CAMERA_CONFIG.maxDistance}
-                  step={0.5}
+                  step={1}
                   value={snapshot.cameraDistance}
                   onChange={(e) =>
                     onCameraDistanceChange(Number(e.target.value))

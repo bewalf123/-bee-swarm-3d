@@ -232,7 +232,7 @@ export class FlowerFieldRenderer {
     maxAnisotropy: number,
   ) {
     this.system = system;
-    this.root.name = 'StarterMeadowFlowerFields';
+    this.root.name = 'CanonicalOverworldFlowerFields';
     this.sharedGeometry = createFlowerTileBoxGeometry();
 
     // Pass 1: count instances per (color, size) bucket across all managed fields
@@ -353,6 +353,10 @@ export class FlowerFieldRenderer {
 
     this.lastSyncUpdatedInstances = updated;
     return updated;
+  }
+
+  public setVisible(visible: boolean): void {
+    this.root.visible = visible;
   }
 
   public getMetrics(): FlowerRendererMetrics {
