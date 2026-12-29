@@ -34,7 +34,7 @@ export interface ProceduralAssetBag {
 }
 
 /**
- * Bright lime-green square-tiled grass texture matching Bee Swarm Simulator's Starter Zone.
+ * Bright lush emerald/lime Roblox-stud grass texture matching original Bee Swarm Simulator.
  */
 export function createBssGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
@@ -43,28 +43,46 @@ export function createBssGrassTexture(maxAnisotropy: number): THREE.CanvasTextur
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#47bd34';
+    ctx.fillStyle = '#4cb83a';
     ctx.fillRect(0, 0, size, size);
 
     const tile = 64;
     for (let gx = 0; gx < 4; gx++) {
       for (let gy = 0; gy < 4; gy++) {
         const checker = (gx + gy) % 2 === 0;
-        ctx.fillStyle = checker ? '#4cc438' : '#43b631';
+        ctx.fillStyle = checker ? '#51be3e' : '#48b336';
         ctx.fillRect(gx * tile, gy * tile, tile, tile);
 
-        ctx.strokeStyle = 'rgba(34, 114, 24, 0.22)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
-      }
-    }
+        ctx.strokeStyle = 'rgba(26, 98, 20, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(gx * tile + 0.75, gy * tile + 0.75, tile - 1.5, tile - 1.5);
 
-    for (let i = 0; i < 160; i++) {
-      const x = (i * 53) % size;
-      const y = (i * 97) % size;
-      ctx.fillStyle =
-        i % 2 === 0 ? 'rgba(130, 224, 88, 0.28)' : 'rgba(38, 128, 28, 0.22)';
-      ctx.fillRect(x, y, 4, 4);
+        // Classic subtle Roblox stud circle per 1x1 stud cell (2x2 per tile)
+        const sub = tile / 2;
+        for (let sx = 0; sx < 2; sx++) {
+          for (let sy = 0; sy < 2; sy++) {
+            const cx = gx * tile + sx * sub + sub * 0.5;
+            const cy = gy * tile + sy * sub + sub * 0.5;
+            const r = 7.2;
+
+            ctx.fillStyle = 'rgba(24, 92, 18, 0.14)';
+            ctx.beginPath();
+            ctx.arc(cx + 1.1, cy + 1.2, r, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = checker ? '#57c644' : '#4ebb3c';
+            ctx.beginPath();
+            ctx.arc(cx, cy, r - 0.6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(cx - 0.6, cy - 0.6, r - 1.5, Math.PI * 0.9, Math.PI * 1.85);
+            ctx.stroke();
+          }
+        }
+      }
     }
   }
 
@@ -72,8 +90,128 @@ export function createBssGrassTexture(maxAnisotropy: number): THREE.CanvasTextur
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(58, 58);
+  tex.repeat.set(64, 64);
   tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Neutral toy-plastic Roblox Classic Stud surface texture that multiplies cleanly onto
+ * any colored MeshStandardMaterial (yellow ramps, blue ramps, cliffs, walls, hives).
+ */
+export function createRobloxStudTexture(
+  maxAnisotropy: number,
+  repeatX = 4,
+  repeatY = 4,
+): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f2f3f5';
+    ctx.fillRect(0, 0, size, size);
+
+    const cell = 32;
+    for (let gx = 0; gx < 4; gx++) {
+      for (let gy = 0; gy < 4; gy++) {
+        const x = gx * cell;
+        const y = gy * cell;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+
+        const cx = x + cell * 0.5;
+        const cy = y + cell * 0.5;
+        const r = 8.4;
+
+        // Soft bottom-right stud shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        ctx.beginPath();
+        ctx.arc(cx + 1.2, cy + 1.3, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Raised stud cap
+        ctx.fillStyle = '#fafafa';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 0.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Top-left plastic highlight crescent
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(cx - 0.6, cy - 0.6, r - 2.0, Math.PI * 0.9, Math.PI * 1.85);
+        ctx.stroke();
+
+        // Inner stud rim
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.09)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Iconic BSS circular white interaction pad with thick saturated border ring and optional bold number/label.
+ */
+export function createRingPadTexture(
+  ringHex: string,
+  labelText = '',
+  fillHex = '#ffffff',
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+
+    // Outer dark crisp outline
+    ctx.fillStyle = 'rgba(24, 28, 36, 0.45)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thick colored ring
+    ctx.fillStyle = ringHex;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glossy white inner disc
+    ctx.fillStyle = fillHex;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (labelText) {
+      ctx.fillStyle = ringHex;
+      const fontSize = labelText.length <= 2 ? 96 : labelText.length <= 5 ? 52 : 34;
+      ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelText, cx, cy + 3);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -557,6 +695,40 @@ export function createCubeBeeMesh(
   leftWing.position.set(-0.48, 0.34, 0.06);
 
   group.add(segFront, segMid1, segMid2, segRear, leftWing, rightWing);
+  if (scale < 3.5) {
+    const badgeCanvas = document.createElement('canvas');
+    badgeCanvas.width = 96;
+    badgeCanvas.height = 96;
+    const bctx = badgeCanvas.getContext('2d');
+    if (bctx) {
+      bctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      bctx.beginPath();
+      bctx.roundRect(12, 16, 72, 64, 18);
+      bctx.fill();
+      bctx.strokeStyle = '#fde047';
+      bctx.lineWidth = 6;
+      bctx.stroke();
+      bctx.fillStyle = '#ffffff';
+      bctx.font = '900 42px system-ui, -apple-system, sans-serif';
+      bctx.textAlign = 'center';
+      bctx.textBaseline = 'middle';
+      bctx.fillText('1', 48, 50);
+    }
+    const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+    badgeTex.colorSpace = THREE.SRGBColorSpace;
+    const badgeMat = new THREE.SpriteMaterial({
+      map: badgeTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    bag.textures.push(badgeTex);
+    bag.materials.push(badgeMat);
+    const badgeSprite = new THREE.Sprite(badgeMat);
+    badgeSprite.position.set(0, 1.05, 0);
+    badgeSprite.scale.set(0.68, 0.68, 1);
+    group.add(badgeSprite);
+  }
+
   return { group, leftWing, rightWing };
 }
 
@@ -844,7 +1016,67 @@ export function createBlockyBearMesh(
     group.add(brim, hat);
   }
 
+  const bearNames: Record<BlockyBearVariant, string> = {
+    black: 'Black Bear',
+    noob: 'Noob Bear',
+    panda: 'Panda Bear',
+    mother: 'Mother Bear',
+    brown: 'Brown Bear',
+    science: 'Science Bear',
+    polar: 'Polar Bear',
+    dapper: 'Dapper Bear',
+    spirit: 'Spirit Bear',
+    onett: 'Onett',
+  };
+  const label = bearNames[variant];
+  if (label) {
+    const plate = createNameplateSprite(label, '#fde047', bag);
+    plate.position.set(0, variant === 'polar' || variant === 'dapper' ? 4.25 : 3.75, 0);
+    plate.scale.set(2.8, 0.72, 1);
+    group.add(plate);
+  }
+
   return group;
+}
+
+/**
+ * Crisp dark-outlined Roblox BSS floating nameplate billboard sprite.
+ */
+export function createNameplateSprite(
+  title: string,
+  accentHex: string,
+  bag: ProceduralAssetBag,
+): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 84;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(18, 22, 30, 0.84)';
+    ctx.beginPath();
+    ctx.roundRect(8, 10, 304, 64, 18);
+    ctx.fill();
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 160, 44);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  bag.textures.push(tex);
+  bag.materials.push(mat);
+  return new THREE.Sprite(mat);
 }
 
 export function createSignTexture(

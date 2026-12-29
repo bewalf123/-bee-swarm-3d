@@ -8,6 +8,8 @@ import {
   createFieldGridTexture,
   createHiveSlabTexture,
   createLeaderboardTexture,
+  createRingPadTexture,
+  createRobloxStudTexture,
   createSignTexture,
   createStripedAwningTexture,
 } from './bssProceduralAssets';
@@ -115,9 +117,9 @@ export class WorldEnvironment {
     const castShadow = !isSoftwareGl;
     this.claimedHiveIndex = initialClaimedHiveIndex;
 
-    // 1. Bright azure daytime Roblox BSS sky & horizon-matched fog (1:1 Roblox stud scale, sees full 1,035+ stud mountain)
-    scene.background = new THREE.Color(0x7acbff);
-    scene.fog = new THREE.Fog(0xa8dff8, 700, 1900);
+    // 1. Bright azure daytime Roblox BSS sky & crisp high-key horizon fog (no muddy dark haze)
+    scene.background = new THREE.Color(0x7ad0ff);
+    scene.fog = new THREE.Fog(0xb6e6ff, 950, 2400);
 
     const skyTex = createSkyGradientTexture();
     this.bag.textures.push(skyTex);
@@ -134,12 +136,12 @@ export class WorldEnvironment {
     this.skyMesh.position.set(60, 0, -320);
     this.root.add(this.skyMesh);
 
-    // 2. Crisp daytime sunlight + cool sky/green ground hemisphere bounce (shared across overworld & isolated sub-places)
-    const hemiLight = new THREE.HemisphereLight(0xa8e0ff, 0x4ca638, 0.78);
+    // 2. High-key cheerful midday BSS lighting + warm sky/grass hemisphere bounce
+    const hemiLight = new THREE.HemisphereLight(0xc8eeff, 0x5cc444, 0.94);
     hemiLight.position.set(0, 420, 0);
     this.lightingRoot.add(hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5d6, 1.32);
+    this.sunLight = new THREE.DirectionalLight(0xfffaf0, 1.46);
     this.sunLight.position.copy(this.sunLightOffset);
     this.sunLight.castShadow = castShadow;
     if (castShadow) {
@@ -154,29 +156,32 @@ export class WorldEnvironment {
       this.sunLight.shadow.camera.bottom = -d;
       this.sunLight.shadow.bias = -0.0005;
       this.sunLight.shadow.normalBias = 0.08;
+      this.sunLight.shadow.radius = 2.4;
     }
     this.lightingRoot.add(this.sunLight);
     this.lightingRoot.add(this.sunLight.target);
 
-    const fillLight = new THREE.DirectionalLight(0xffe7a8, 0.28);
+    const fillLight = new THREE.DirectionalLight(0xfff0c2, 0.36);
     fillLight.position.set(-280, 190, -220);
     this.lightingRoot.add(fillLight);
 
-    // 3. Flat vibrant lime-green square-tiled overworld meadow & outer perimeter cliffs
+    // 3. Vibrant emerald/lime Roblox-stud overworld meadow, outer perimeter cliffs & shared stud textures
     const grassTex = createBssGrassTexture(maxAnisotropy);
-    this.bag.textures.push(grassTex);
+    const studTex = createRobloxStudTexture(maxAnisotropy, 5, 5);
+    this.bag.textures.push(grassTex, studTex);
     this.buildMeadowAndPerimeter(grassTex);
 
     // 4. Canonical Stage 2 asymmetric zone plateaus, multi-axis ramps & 4 true-3D overhangs
-    this.buildMountainTiers(grassTex, castShadow);
+    this.buildMountainTiers(grassTex, studTex, castShadow);
     this.buildOverhangVolumes(castShadow);
-    this.buildWalkableRamps(castShadow);
+    this.buildWalkableRamps(studTex, castShadow);
 
-    // 5. Dark-grey rectangular stepping stones across the Starter Meadow
+    // 5. Dark-grey rectangular stepping stones & blocky Roblox perimeter trees
     this.buildSteppingStones();
+    this.buildBlockyPerimeterTrees(studTex, castShadow);
 
     // 6. Canonical 1:1 stud Six-Hive Row centered at (0, 0, 0) (claim pads Z = 0, slabs Z = +14)
-    this.buildSixHiveRow(castShadow);
+    this.buildSixHiveRow(studTex, castShadow);
 
     // 7. All 18 calibrated overworld flower fields (17 regular + enclosed Ant Field) & oversized props
     this.flowerFieldSystem = new FlowerFieldSystem({ fields: OVERWORLD_FIELD_CATALOG });
@@ -278,6 +283,7 @@ export class WorldEnvironment {
 
   private buildMountainTiers(
     grassTex: THREE.CanvasTexture,
+    studTex: THREE.CanvasTexture,
     castShadow: boolean,
   ): void {
     const capThickness = 0.8;
@@ -316,21 +322,22 @@ export class WorldEnvironment {
 
       const cliffMat = new THREE.MeshStandardMaterial({
         color: tier.cliffColor,
-        roughness: 0.92,
-        metalness: 0.0,
-        flatShading: true,
+        map: studTex,
+        roughness: 0.58,
+        metalness: 0.04,
       });
       const capMat = tier.solidCap
         ? new THREE.MeshStandardMaterial({
             color: tier.grassColor,
-            roughness: 0.74,
-            metalness: 0.02,
+            map: studTex,
+            roughness: 0.50,
+            metalness: 0.04,
           })
         : new THREE.MeshStandardMaterial({
-            color: new THREE.Color(tier.grassColor).lerp(new THREE.Color(0xffffff), 0.78),
+            color: new THREE.Color(tier.grassColor).lerp(new THREE.Color(0xffffff), 0.82),
             map: grassTex,
-            roughness: 0.88,
-            metalness: 0.0,
+            roughness: 0.56,
+            metalness: 0.02,
           });
       this.bag.materials.push(cliffMat, capMat);
 
@@ -578,11 +585,15 @@ export class WorldEnvironment {
     }
   }
 
-  private buildWalkableRamps(castShadow: boolean): void {
+  private buildWalkableRamps(
+    studTex: THREE.CanvasTexture,
+    castShadow: boolean,
+  ): void {
     const wedgeMat = new THREE.MeshStandardMaterial({
-      color: 0x9b9070,
-      roughness: 0.9,
-      metalness: 0.0,
+      color: 0x8f7e60,
+      map: studTex,
+      roughness: 0.62,
+      metalness: 0.03,
     });
     this.bag.materials.push(wedgeMat);
 
@@ -604,13 +615,15 @@ export class WorldEnvironment {
 
       const deckMat = new THREE.MeshStandardMaterial({
         color: ramp.deckColor,
-        roughness: 0.72,
-        metalness: 0.02,
+        map: studTex,
+        roughness: 0.48,
+        metalness: 0.04,
       });
       const curbMat = new THREE.MeshStandardMaterial({
         color: ramp.curbColor,
-        roughness: 0.76,
-        metalness: 0.02,
+        map: studTex,
+        roughness: 0.52,
+        metalness: 0.04,
       });
       this.bag.materials.push(deckMat, curbMat);
 
@@ -740,54 +753,143 @@ export class WorldEnvironment {
    * - 6 honeycomb monolith slabs along Z = +14.0 facing North (-Z)
    * - Iconic sky-blue hive-roof overhang deck behind the slabs
    */
-  private buildSixHiveRow(castShadow: boolean): void {
+  private buildBlockyPerimeterTrees(
+    studTex: THREE.CanvasTexture,
+    castShadow: boolean,
+  ): void {
+    // Classic chunky Roblox stacked-voxel trees (chocolate trunks + stacked emerald/lime cubes, zero spheres/cones)
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0x6b4423,
+      map: studTex,
+      roughness: 0.62,
+      metalness: 0.02,
+    });
+    const leafDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x2f8f2e,
+      map: studTex,
+      roughness: 0.54,
+      metalness: 0.02,
+    });
+    const leafMidMat = new THREE.MeshStandardMaterial({
+      color: 0x3da834,
+      map: studTex,
+      roughness: 0.52,
+      metalness: 0.02,
+    });
+    const leafBrightMat = new THREE.MeshStandardMaterial({
+      color: 0x56c242,
+      map: studTex,
+      roughness: 0.5,
+      metalness: 0.02,
+    });
+    this.bag.materials.push(trunkMat, leafDarkMat, leafMidMat, leafBrightMat);
+
+    const trunkGeo = new THREE.BoxGeometry(4.2, 14.0, 4.2);
+    const tier1Geo = new THREE.BoxGeometry(15.0, 6.2, 15.0);
+    const tier2Geo = new THREE.BoxGeometry(11.4, 5.4, 11.4);
+    const tier3Geo = new THREE.BoxGeometry(7.2, 4.4, 7.2);
+    this.bag.geometries.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo);
+
+    // Placed strictly outside all 18 flower fields and walkways along the Starter perimeter & outer ledges
+    const treePlacements: Array<[number, number, number]> = [
+      [-235, -30, 1.05],
+      [-245, -105, 1.15],
+      [-225, -245, 1.0],
+      [-195, -295, 0.95],
+      [-195, 45, 1.1],
+      [-125, 48, 0.95],
+      [118, 48, 1.05],
+      [195, 42, 1.15],
+      [255, 38, 1.0],
+      [340, 35, 1.1],
+      [425, -30, 1.05],
+      [445, -135, 1.2],
+      [455, -235, 1.1],
+      [450, -340, 1.0],
+      [165, -290, 0.92],
+      [-180, -380, 1.05],
+    ];
+
+    for (const [tx, tz, scale] of treePlacements) {
+      const groundY = sampleFloorHeightAt(tx, 10, tz);
+      const tree = new THREE.Group();
+      tree.position.set(tx, groundY, tz);
+      tree.scale.setScalar(scale);
+
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      trunk.position.y = 7.0;
+      trunk.castShadow = castShadow;
+      trunk.receiveShadow = true;
+
+      const t1 = new THREE.Mesh(tier1Geo, leafDarkMat);
+      t1.position.y = 14.5;
+      t1.castShadow = castShadow;
+      t1.receiveShadow = true;
+
+      const t2 = new THREE.Mesh(tier2Geo, leafMidMat);
+      t2.position.y = 19.6;
+      t2.castShadow = castShadow;
+      t2.receiveShadow = true;
+
+      const t3 = new THREE.Mesh(tier3Geo, leafBrightMat);
+      t3.position.y = 23.8;
+      t3.castShadow = castShadow;
+      t3.receiveShadow = true;
+
+      tree.add(trunk, t1, t2, t3);
+      this.root.add(tree);
+    }
+  }
+
+  private buildSixHiveRow(
+    studTex: THREE.CanvasTexture,
+    castShadow: boolean,
+  ): void {
     const slabW = 28.0;
     const slabH = 52.0;
     const slabD = 6.0;
 
     const sideGoldMat = new THREE.MeshStandardMaterial({
-      color: 0xd9b826,
-      roughness: 0.62,
+      color: 0xe6be20,
+      map: studTex,
+      roughness: 0.48,
       metalness: 0.06,
     });
     const topGoldMat = new THREE.MeshStandardMaterial({
-      color: 0xf0d235,
-      roughness: 0.54,
+      color: 0xfad634,
+      map: studTex,
+      roughness: 0.44,
       metalness: 0.06,
     });
     const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x5c4328,
-      roughness: 0.84,
-      metalness: 0.02,
+      color: 0x6b4423,
+      map: studTex,
+      roughness: 0.58,
+      metalness: 0.03,
+    });
+    const frameDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x262c38,
+      roughness: 0.52,
+      metalness: 0.08,
     });
     const hiveRoofBlueMat = new THREE.MeshStandardMaterial({
       color: 0x4db8ff,
-      roughness: 0.52,
+      map: studTex,
+      roughness: 0.46,
       metalness: 0.04,
     });
-    const padRingMat = new THREE.MeshStandardMaterial({
-      color: 0xf2cf2d,
-      roughness: 0.48,
-      metalness: 0.05,
-    });
-    const padCenterMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.65,
-      metalness: 0.02,
-    });
     const arrowMat = new THREE.MeshStandardMaterial({
-      color: 0xef4444,
-      emissive: 0x991b1b,
-      emissiveIntensity: 0.35,
-      roughness: 0.42,
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.48,
+      roughness: 0.35,
     });
     this.bag.materials.push(
       sideGoldMat,
       topGoldMat,
       pillarMat,
+      frameDarkMat,
       hiveRoofBlueMat,
-      padRingMat,
-      padCenterMat,
       arrowMat,
     );
 
@@ -796,21 +898,25 @@ export class WorldEnvironment {
     this.bag.textures.push(this.unclaimedHexTexture, this.claimedHexTexture);
 
     const slabGeo = new THREE.BoxGeometry(slabW, slabH, slabD);
-    const pillarGeo = new THREE.BoxGeometry(7.0, slabH + 0.6, slabD - 0.3);
+    const frameTopGeo = new THREE.BoxGeometry(slabW + 1.4, 2.2, 1.4);
+    const frameSideGeo = new THREE.BoxGeometry(1.5, slabH - 1.2, 1.4);
+    const overhangGeo = new THREE.BoxGeometry(slabW + 2.8, 2.4, 4.8);
+    const pillarGeo = new THREE.BoxGeometry(7.0, slabH + 0.8, slabD + 0.4);
     const backWallGeo = new THREE.BoxGeometry(225.0, slabH + 0.5, 2.0);
     const blueRoofGeo = new THREE.BoxGeometry(228.0, 2.8, 28.0);
-    const ringGeo = new THREE.CylinderGeometry(5.5, 5.7, 0.45, 24);
-    const discGeo = new THREE.CylinderGeometry(4.2, 4.4, 0.55, 24);
+    const padGeo = new THREE.CylinderGeometry(5.8, 6.0, 0.42, 28);
     const shaftGeo = new THREE.BoxGeometry(1.1, 4.2, 1.1);
     const tipGeo = new THREE.ConeGeometry(2.1, 2.8, 4);
     tipGeo.rotateX(Math.PI);
     this.bag.geometries.push(
       slabGeo,
+      frameTopGeo,
+      frameSideGeo,
+      overhangGeo,
       pillarGeo,
       backWallGeo,
       blueRoofGeo,
-      ringGeo,
-      discGeo,
+      padGeo,
       shaftGeo,
       tipGeo,
     );
@@ -827,11 +933,11 @@ export class WorldEnvironment {
     blueRoof.receiveShadow = true;
     this.root.add(blueRoof);
 
-    // 7 dark-brown vertical dividers flanking & separating the 6 canonical slabs
+    // 7 chocolate-brown vertical dividers flanking & separating the 6 canonical slabs
     for (let i = 0; i <= 6; i++) {
       const px = -108.0 + i * 36.0;
       const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(px, slabH * 0.5, HIVE_ROW_Z + 0.4);
+      pillar.position.set(px, slabH * 0.5, HIVE_ROW_Z + 0.2);
       pillar.castShadow = castShadow;
       pillar.receiveShadow = true;
       this.root.add(pillar);
@@ -841,8 +947,8 @@ export class WorldEnvironment {
       const frontMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: this.unclaimedHexTexture,
-        roughness: 0.58,
-        metalness: 0.04,
+        roughness: 0.48,
+        metalness: 0.05,
       });
       this.bag.materials.push(frontMat);
       this.hiveFrontMaterials.push(frontMat);
@@ -860,13 +966,35 @@ export class WorldEnvironment {
       slab.receiveShadow = true;
       this.root.add(slab);
 
-      const ring = new THREE.Mesh(ringGeo, padRingMat);
-      ring.position.set(hx, 0.25, HIVE_PAD_Z);
-      ring.receiveShadow = true;
-      const disc = new THREE.Mesh(discGeo, padCenterMat);
-      disc.position.set(hx, 0.31, HIVE_PAD_Z);
-      disc.receiveShadow = true;
-      this.root.add(ring, disc);
+      // Recessed dark border frame + stepped golden roof overhang lip on front face
+      const frontZ = HIVE_ROW_Z - slabD * 0.5 - 0.55;
+      const topBar = new THREE.Mesh(frameTopGeo, frameDarkMat);
+      topBar.position.set(hx, slabH - 1.1, frontZ);
+      const botBar = new THREE.Mesh(frameTopGeo, frameDarkMat);
+      botBar.position.set(hx, 1.1, frontZ);
+      const leftBar = new THREE.Mesh(frameSideGeo, frameDarkMat);
+      leftBar.position.set(hx - slabW * 0.5 + 0.6, slabH * 0.5, frontZ);
+      const rightBar = new THREE.Mesh(frameSideGeo, frameDarkMat);
+      rightBar.position.set(hx + slabW * 0.5 - 0.6, slabH * 0.5, frontZ);
+      const overhang = new THREE.Mesh(overhangGeo, topGoldMat);
+      overhang.position.set(hx, slabH + 1.2, HIVE_ROW_Z - slabD * 0.5 - 1.2);
+      overhang.castShadow = castShadow;
+      this.root.add(topBar, botBar, leftBar, rightBar, overhang);
+
+      // Glossy BSS circular claim pad with crisp golden ring & hive number
+      const padTex = createRingPadTexture('#f59e0b', `H${idx + 1}`, '#ffffff');
+      const padTopMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: padTex,
+        roughness: 0.42,
+        metalness: 0.04,
+      });
+      this.bag.textures.push(padTex);
+      this.bag.materials.push(padTopMat);
+      const pad = new THREE.Mesh(padGeo, [topGoldMat, padTopMat, topGoldMat]);
+      pad.position.set(hx, 0.24, HIVE_PAD_Z);
+      pad.receiveShadow = true;
+      this.root.add(pad);
 
       const arrowGroup = new THREE.Group();
       arrowGroup.position.set(hx, 11.0, HIVE_PAD_Z);

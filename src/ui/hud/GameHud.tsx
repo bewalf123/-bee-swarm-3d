@@ -62,7 +62,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       ? Math.min(100, Math.round((snapshot.pollen / snapshot.backpackCapacity) * 100))
       : 0;
   const fillBarColor =
-    fillPct < 55 ? '#22c55e' : fillPct < 85 ? '#facc15' : '#ef4444';
+    fillPct < 65 ? '#facc15' : fillPct < 90 ? '#fb923c' : '#ef4444';
 
   return (
     <div
@@ -71,7 +71,7 @@ export const GameHud: React.FC<GameHudProps> = ({
     >
       {/* Top Perimeter Cluster */}
       <div className="flex flex-col gap-2">
-        {/* Top Row: Top-Center Honey & Pollen Bars (shops/coconut-cave.webp) + Top-Right Controls */}
+        {/* Top Row: Top-Center Honey & Pollen Bars + Top-Right Controls */}
         <div className="relative flex items-start justify-between gap-2">
           {/* Top-Left 6-Icon Menu Bar */}
           <div className="flex flex-col items-start gap-2 z-10">
@@ -95,8 +95,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                     }}
                     className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center border-2 transition-transform duration-150 active:translate-y-0.5 ${
                       isActive
-                        ? 'bg-[#facc15] border-[#1e293b] shadow-[0_2px_0_#1e293b]'
-                        : 'bg-[#1e293b]/55 hover:bg-[#1e293b]/75 border-white/85 shadow-[0_2px_0_rgba(15,23,42,0.55)]'
+                        ? 'bg-[#facc15] border-[#111827] ring-2 ring-white shadow-[0_3px_0_#111827]'
+                        : 'bg-[#1e293b]/72 hover:bg-[#1e293b]/90 border-white ring-1 ring-[#111827]/75 shadow-[0_3px_0_rgba(15,23,42,0.65)]'
                     }`}
                   >
                     {btn.renderIcon()}
@@ -120,15 +120,15 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
 
-          {/* Top-Center Side-by-Side White-Framed Honey & Pollen Bars (desktop center, mobile wraps cleanly) */}
+          {/* Top-Center Side-by-Side White-Framed Dark-Outlined Honey & Pollen Bars (Authentic BSS) */}
           <div className="hidden md:flex items-center gap-2.5 absolute left-1/2 -translate-x-1/2 top-0">
             {/* Honey Bar */}
-            <div className="flex items-stretch rounded-lg overflow-hidden border-[2.5px] border-white bg-[#4b5056]/92 shadow-[0_3px_0_rgba(15,23,42,0.5)]">
-              <div className="px-3 py-1 bg-white text-[#1e293b] font-display font-bold text-sm flex items-center">
+            <div className="flex items-stretch rounded-lg overflow-hidden border-[2.5px] border-white ring-2 ring-[#111827]/85 bg-[#444950]/95 shadow-[0_3px_0_rgba(15,23,42,0.65)]">
+              <div className="px-3 py-1 bg-white text-[#111827] font-display font-extrabold text-sm flex items-center tracking-tight">
                 Honey
               </div>
               <div
-                className="px-3.5 py-1 min-w-[132px] font-mono-num font-bold text-base text-[#fde047] flex items-center justify-start [text-shadow:0_1.5px_0_rgba(0,0,0,0.65)]"
+                className="px-3.5 py-1 min-w-[136px] font-mono-num font-extrabold text-base text-[#fde047] flex items-center justify-start [text-shadow:0_1.5px_0_rgba(0,0,0,0.8)]"
                 data-testid="hud-honey"
               >
                 {snapshot.honey.toLocaleString()}
@@ -136,11 +136,11 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
 
             {/* Pollen Bar */}
-            <div className="flex items-stretch rounded-lg overflow-hidden border-[2.5px] border-white bg-[#4b5056]/92 shadow-[0_3px_0_rgba(15,23,42,0.5)]">
-              <div className="px-3 py-1 bg-white text-[#1e293b] font-display font-bold text-sm flex items-center">
+            <div className="flex items-stretch rounded-lg overflow-hidden border-[2.5px] border-white ring-2 ring-[#111827]/85 bg-[#444950]/95 shadow-[0_3px_0_rgba(15,23,42,0.65)]">
+              <div className="px-3 py-1 bg-white text-[#111827] font-display font-extrabold text-sm flex items-center tracking-tight">
                 Pollen
               </div>
-              <div className="relative px-3.5 py-1 min-w-[152px] flex items-center justify-start overflow-hidden">
+              <div className="relative px-3.5 py-1 min-w-[158px] flex items-center justify-start overflow-hidden">
                 <div
                   className="absolute inset-y-0 left-0 transition-transform duration-150 origin-left"
                   style={{
@@ -150,7 +150,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }}
                 />
                 <span
-                  className="relative z-10 font-mono-num font-bold text-base text-white [text-shadow:0_1.5px_0_rgba(0,0,0,0.75)]"
+                  className="relative z-10 font-mono-num font-extrabold text-base text-white [text-shadow:0_1.5px_0_rgba(0,0,0,0.85)]"
                   data-testid="hud-pollen"
                 >
                   {snapshot.pollen.toLocaleString()} /{' '}

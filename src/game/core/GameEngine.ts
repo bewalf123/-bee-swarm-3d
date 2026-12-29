@@ -164,7 +164,7 @@ export class GameEngine {
   private dragMoved = false;
 
   private resizeObserver: ResizeObserver | null = null;
-  private readonly verificationCamMode: 'hive' | 'topdown' | null = null;
+  private readonly verificationCamMode: 'hive' | 'hivefront' | 'field' | 'topdown' | null = null;
 
   constructor(
     container: HTMLElement,
@@ -177,7 +177,12 @@ export class GameEngine {
 
     if (typeof window !== 'undefined') {
       const camParam = new URLSearchParams(window.location.search).get('cam');
-      if (camParam === 'hive' || camParam === 'topdown') {
+      if (
+        camParam === 'hive' ||
+        camParam === 'hivefront' ||
+        camParam === 'field' ||
+        camParam === 'topdown'
+      ) {
         this.verificationCamMode = camParam;
       }
     }
@@ -1131,6 +1136,20 @@ export class GameEngine {
       // framing the Six-Hive Row, West (-X) Red Cannon/Black Bear, East (+X) Noob Shop/Ant Gate, and northern climb
       this.camera.position.set(0.0, 145.0, 110.0);
       _titleLookTarget.set(0.0, 8.0, -65.0);
+      this.camera.lookAt(_titleLookTarget);
+      return;
+    }
+    if (this.verificationCamMode === 'hivefront' && this.gameState === 'playing') {
+      // Front-facing view of the Six-Hive Row golden panels, honeycomb grids, roof overhangs, and claim pads
+      this.camera.position.set(0.0, 26.0, -86.0);
+      _titleLookTarget.set(0.0, 20.0, 12.0);
+      this.camera.lookAt(_titleLookTarget);
+      return;
+    }
+    if (this.verificationCamMode === 'field' && this.gameState === 'playing') {
+      // Close-up of Dandelion & Sunflower flower tiles, giant flora, Basic Egg Shop, and player/bee scale
+      this.camera.position.set(42.0, 16.0, -68.0);
+      _titleLookTarget.set(66.0, 2.0, -112.0);
       this.camera.lookAt(_titleLookTarget);
       return;
     }

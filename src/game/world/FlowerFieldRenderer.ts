@@ -94,17 +94,55 @@ function drawFourPetalBloom(
   petalHex: string,
   centerHex: string,
 ): void {
-  ctx.fillStyle = petalHex;
+  // Subtle dark-green drop shadow beneath the bloom for crisp 3D depth
+  ctx.fillStyle = 'rgba(14, 52, 12, 0.34)';
   ctx.beginPath();
-  ctx.arc(cx - petalOffset, cy, petalRadius, 0, Math.PI * 2);
-  ctx.arc(cx + petalOffset, cy, petalRadius, 0, Math.PI * 2);
-  ctx.arc(cx, cy - petalOffset, petalRadius, 0, Math.PI * 2);
-  ctx.arc(cx, cy + petalOffset, petalRadius, 0, Math.PI * 2);
+  ctx.arc(cx + 1.5, cy + 2.2, petalOffset + petalRadius * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+
+  const offsets = [
+    [-petalOffset, 0],
+    [petalOffset, 0],
+    [0, -petalOffset],
+    [0, petalOffset],
+  ];
+
+  // Crisp dark outline ring + saturated glossy petal fill
+  for (const [ox, oy] of offsets) {
+    ctx.fillStyle = 'rgba(16, 28, 16, 0.38)';
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, petalRadius + 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = petalHex;
+  for (const [ox, oy] of offsets) {
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, petalRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glossy plastic top-left highlight dots on petals
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+  for (const [ox, oy] of offsets) {
+    ctx.beginPath();
+    ctx.arc(cx + ox - petalRadius * 0.28, cy + oy - petalRadius * 0.28, petalRadius * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Contrasting center bud with crisp ring
+  ctx.fillStyle = 'rgba(20, 24, 16, 0.35)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, centerRadius + 1.2, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = centerHex;
   ctx.beginPath();
   ctx.arc(cx, cy, centerRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.beginPath();
+  ctx.arc(cx - centerRadius * 0.28, cy - centerRadius * 0.28, centerRadius * 0.32, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -117,13 +155,15 @@ function drawStarBloom(
   petalHex: string,
   centerHex: string,
 ): void {
-  // Subtle golden halo behind Star (Tier 5) blooms for instant readability
-  ctx.fillStyle = 'rgba(255, 224, 64, 0.42)';
+  // Golden halo behind Star (Tier 5) blooms
+  ctx.fillStyle = 'rgba(255, 224, 64, 0.52)';
   ctx.beginPath();
-  ctx.arc(cx, cy, outerRadius + 4.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerRadius + 5.5, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = petalHex;
+  ctx.strokeStyle = 'rgba(20, 32, 16, 0.45)';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
     const r = i % 2 === 0 ? outerRadius : innerRadius;
@@ -135,10 +175,11 @@ function drawStarBloom(
   }
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
 
   ctx.fillStyle = centerHex;
   ctx.beginPath();
-  ctx.arc(cx, cy, innerRadius * 0.62, 0, Math.PI * 2);
+  ctx.arc(cx, cy, innerRadius * 0.68, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -152,21 +193,24 @@ function createFlowerTileTexture(
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Upper 128x96 region: bright lime-green BSS square grass tile top
-    ctx.fillStyle = '#4ab937';
+    // Upper 128x96 region: lush emerald/lime BSS square grass tile top
+    ctx.fillStyle = '#48b836';
     ctx.fillRect(0, 0, 128, 96);
 
-    // Subtle inset grass highlight & crisp dark-green perimeter seam
-    ctx.fillStyle = '#53c63f';
-    ctx.fillRect(6, 5, 116, 86);
-    ctx.strokeStyle = '#2d8222';
+    // Crisp beveled glossy inset tile face
+    ctx.fillStyle = '#56c942';
+    ctx.fillRect(5, 4, 118, 88);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 5, 116, 86);
+    ctx.strokeStyle = '#2b7d20';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, 124, 92);
 
-    // Lower 128x32 region: deeper shadow-green exposed on vertical tile sides when sunk
-    ctx.fillStyle = '#266d1d';
+    // Lower 128x32 region: deeper emerald-shadow side wall exposed on depletion
+    ctx.fillStyle = '#27701e';
     ctx.fillRect(0, 96, 128, 32);
-    ctx.fillStyle = '#1d5616';
+    ctx.fillStyle = '#1b5214';
     ctx.fillRect(0, 114, 128, 14);
 
     const colorDef = FLOWER_COLOR_DEFS[color];
@@ -175,30 +219,40 @@ function createFlowerTileTexture(
 
     // Draw distinct, readable BSS bloom count/pattern for all 5 flower sizes (top region 128x96)
     if (size === 'single') {
-      drawFourPetalBloom(ctx, 64, 48, 11.5, 9.2, 7.2, petal, center);
+      drawFourPetalBloom(ctx, 64, 48, 12.2, 9.8, 7.4, petal, center);
     } else if (size === 'double') {
-      drawFourPetalBloom(ctx, 42, 34, 9.5, 7.5, 5.8, petal, center);
-      drawFourPetalBloom(ctx, 86, 62, 9.5, 7.5, 5.8, petal, center);
+      drawFourPetalBloom(ctx, 41, 33, 10.0, 8.0, 6.0, petal, center);
+      drawFourPetalBloom(ctx, 87, 63, 10.0, 8.0, 6.0, petal, center);
     } else if (size === 'triple') {
-      drawFourPetalBloom(ctx, 64, 26, 8.8, 7.0, 5.4, petal, center);
-      drawFourPetalBloom(ctx, 38, 64, 8.8, 7.0, 5.4, petal, center);
-      drawFourPetalBloom(ctx, 90, 64, 8.8, 7.0, 5.4, petal, center);
+      drawFourPetalBloom(ctx, 64, 25, 9.2, 7.4, 5.5, petal, center);
+      drawFourPetalBloom(ctx, 37, 64, 9.2, 7.4, 5.5, petal, center);
+      drawFourPetalBloom(ctx, 91, 64, 9.2, 7.4, 5.5, petal, center);
     } else if (size === 'large') {
-      // Oversized lush 6-petal large flower filling the tile
+      ctx.fillStyle = 'rgba(14, 52, 12, 0.32)';
+      ctx.beginPath();
+      ctx.arc(66, 51, 31, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.fillStyle = 'rgba(16, 28, 16, 0.38)';
+        ctx.beginPath();
+        ctx.arc(64 + Math.cos(a) * 18.5, 48 + Math.sin(a) * 14.5, 13.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = petal;
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
         ctx.beginPath();
-        ctx.arc(64 + Math.cos(a) * 18, 48 + Math.sin(a) * 14, 12.5, 0, Math.PI * 2);
+        ctx.arc(64 + Math.cos(a) * 18.5, 48 + Math.sin(a) * 14.5, 12.6, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = center;
       ctx.beginPath();
-      ctx.arc(64, 48, 11.5, 0, Math.PI * 2);
+      ctx.arc(64, 48, 11.8, 0, Math.PI * 2);
       ctx.fill();
     } else {
       // Star (Tier 5) flower
-      drawStarBloom(ctx, 64, 48, 30, 13, petal, center);
+      drawStarBloom(ctx, 64, 48, 31, 13.5, petal, center);
     }
   }
 
@@ -262,8 +316,8 @@ export class FlowerFieldRenderer {
         const material = new THREE.MeshStandardMaterial({
           color: 0xffffff,
           map: texture,
-          roughness: 0.84,
-          metalness: 0.02,
+          roughness: 0.46,
+          metalness: 0.04,
         });
         const mesh = new THREE.InstancedMesh(this.sharedGeometry, material, count);
         mesh.name = `FlowerTiles_${color}_${size}`;
@@ -305,8 +359,14 @@ export class FlowerFieldRenderer {
     const max = field.maxPollen[tileIndex];
     const ratio = max > 0 ? field.currentPollen[tileIndex] / max : 0;
     const sinkOffset = getTileVisualSinkOffset(ratio);
-    const blockH = FLOWER_SIMULATION_CONFIG.tileBlockHeightWu;
-    const topY = field.elevation + FLOWER_SIMULATION_CONFIG.fullTileTopOffsetWu - sinkOffset;
+    const sizeIdx = field.sizeIndex[tileIndex];
+    const tierHeightBonus = sizeIdx * 0.16 * ratio;
+    const blockH = FLOWER_SIMULATION_CONFIG.tileBlockHeightWu + tierHeightBonus;
+    const topY =
+      field.elevation +
+      FLOWER_SIMULATION_CONFIG.fullTileTopOffsetWu +
+      tierHeightBonus -
+      sinkOffset;
     const centerY = topY - blockH * 0.5;
     const seam = FLOWER_SIMULATION_CONFIG.tileSeamScale;
 
