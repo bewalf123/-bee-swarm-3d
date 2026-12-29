@@ -16,7 +16,7 @@ echo.
 
 if not exist "node_modules" (
   echo [2/3] node_modules not found. Running npm install...
-  call npm install
+  call npm install --legacy-peer-deps
   if errorlevel 1 (
     echo Error: npm install failed. Please check Node.js/npm installation.
     pause
